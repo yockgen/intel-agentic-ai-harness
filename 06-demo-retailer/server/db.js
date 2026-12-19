@@ -186,6 +186,24 @@ function getTopCustomers({ limit = 10, days = 30 } = {}) {
     GROUP BY c.id ORDER BY total_spent DESC LIMIT ?`).all(l);
 }
 
+// Recent transactions (newest first) with a rolled-up item/unit count, for the
+// POS "Transactions" tab.
+function listTransactions({ limit = 50 } = {}) {
+  const l = Math.max(1, Math.min(500, Math.floor(Number(limit) || 50)));
+  return open().prepare(`
+    SELECT t.id, t.transaction_number, t.subtotal, t.tax_amount, t.total,
+           t.payment_method, t.source, t.created_at,
+           COUNT(ti.id)                   AS line_count,
+           COALESCE(SUM(ti.quantity), 0)  AS unit_count,
+           cu.name                        AS customer_name
+    FROM transactions t
+    LEFT JOIN transaction_items ti ON ti.transaction_id = t.id
+    LEFT JOIN customers cu ON cu.id = t.customer_id
+    GROUP BY t.id
+    ORDER BY t.rowid DESC
+    LIMIT ?`).all(l);
+}
+
 function getSchema() {
   return open().prepare(`
     SELECT name, sql FROM sqlite_master
@@ -261,6 +279,7 @@ module.exports = {
   getSalesSummary,
   getSalesByDate,
   getTopCustomers,
+  listTransactions,
   getSchema,
   runSelect,
   createTransaction,

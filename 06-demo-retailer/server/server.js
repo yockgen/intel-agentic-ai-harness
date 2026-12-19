@@ -39,6 +39,11 @@ app.get('/api/sales/summary', (req, res) => {
   res.json(db.getSalesSummary(days));
 });
 
+app.get('/api/transactions', (req, res) => {
+  const limit = req.query.limit != null ? Number(req.query.limit) : 50;
+  res.json(db.listTransactions({ limit }));
+});
+
 app.post('/api/checkout', (req, res) => {
   try {
     res.json(db.createTransaction(req.body?.items));

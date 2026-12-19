@@ -78,6 +78,7 @@ async function checkout() {
     renderCart();
     loadTodaySales();
     loadProducts();
+    if (!$('#panel-transactions').hidden) loadTransactions();
   } catch (err) {
     msg.textContent = `Error: ${err.message}`;
     btn.disabled = false;
@@ -89,6 +90,58 @@ async function loadTodaySales() {
     const s = await (await fetch('/api/sales/summary?days=0')).json();
     $('#today-sales').textContent = `today: ${money(s.total_revenue)} · ${s.total_transactions} txns`;
   } catch { /* non-fatal */ }
+}
+
+// ---- Tabs -----------------------------------------------------------------
+
+function selectTab(name) {
+  for (const tab of document.querySelectorAll('.tab')) {
+    const active = tab.dataset.tab === name;
+    tab.classList.toggle('active', active);
+    tab.setAttribute('aria-selected', String(active));
+  }
+  for (const panel of document.querySelectorAll('.tab-panel')) {
+    panel.hidden = panel.id !== `panel-${name}`;
+    panel.classList.toggle('active', panel.id === `panel-${name}`);
+  }
+  if (name === 'transactions') loadTransactions();
+}
+
+// ---- Transactions history -------------------------------------------------
+
+function fmtTime(s) {
+  // stored as "YYYY-MM-DD HH:MM:SS" (local); show a compact date + time
+  if (!s) return '';
+  const [d, t = ''] = String(s).split(' ');
+  return `${d} ${t.slice(0, 5)}`;
+}
+
+async function loadTransactions() {
+  const body = $('#history-body');
+  body.innerHTML = '<tr><td colspan="7" class="muted">Loading…</td></tr>';
+  try {
+    const rows = await (await fetch('/api/transactions?limit=100')).json();
+    if (!rows.length) {
+      body.innerHTML = '<tr><td colspan="7" class="muted">No transactions yet.</td></tr>';
+      return;
+    }
+    body.innerHTML = '';
+    for (const r of rows) {
+      const tr = document.createElement('tr');
+      const src = r.source === 'pos' ? 'pos' : 'seed';
+      tr.innerHTML =
+        `<td>${escapeHtml(fmtTime(r.created_at))}</td>` +
+        `<td>${escapeHtml(r.transaction_number)}</td>` +
+        `<td>${escapeHtml(r.customer_name || '—')}</td>` +
+        `<td><span class="badge ${src}">${src}</span></td>` +
+        `<td>${escapeHtml(r.payment_method || '')}</td>` +
+        `<td class="num">${r.unit_count}</td>` +
+        `<td class="num total">${money(r.total)}</td>`;
+      body.appendChild(tr);
+    }
+  } catch (err) {
+    body.innerHTML = `<tr><td colspan="7" class="muted">Failed to load: ${escapeHtml(err.message)}</td></tr>`;
+  }
 }
 
 // ---- Chat (SSE stream from /api/chat) -------------------------------------
@@ -185,6 +238,11 @@ $('#chat-form').addEventListener('submit', (e) => {
   const msg = $('#chat-input').value.trim();
   if (msg) sendChat(msg);
 });
+
+for (const tab of document.querySelectorAll('.tab')) {
+  tab.addEventListener('click', () => selectTab(tab.dataset.tab));
+}
+$('#history-refresh').addEventListener('click', loadTransactions);
 
 loadProducts();
 loadTodaySales();
