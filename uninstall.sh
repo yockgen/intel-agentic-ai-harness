@@ -13,11 +13,11 @@
 # host layer too (--host).
 #
 # Removes (app layer):
-#   - EdgeMart containers (pos-*) + compose volumes
+#   - EdgeMart demo container (edgemart — single all-in-one image)
 #   - inference model containers (vLLM / OVMS / SGLang / llama.cpp), by the
 #     model handles declared in 02-local-inferencing/deploy*.conf
-#   - built images (edgemart-backend/-frontend) and, unless --keep-images, all
-#     other unused images + volumes (podman/docker system prune)
+#   - the built edgemart:local image and, unless --keep-images, all other
+#     unused images + volumes (podman/docker system prune)
 #   - Hermes: ~/.hermes (config, .env, pinned hermes-agent checkout),
 #     ~/.local/bin/hermes, and the 'hermes' tmux gateway session
 #   - model caches: ~/models/huggingface, ~/models/ovms, ~/models/llamacpp
@@ -136,9 +136,9 @@ else
 fi
 
 # --- 2. remove containers --------------------------------------------------
-# EdgeMart compose containers + every inference model handle from the confs.
+# EdgeMart demo container + every inference model handle from the confs.
 container_names() {
-    printf '%s\n' pos-postgres pos-backend pos-frontend pos-mqtt pos-qmmd
+    printf '%s\n' "${EDGEMART_CONTAINER_NAME:-edgemart}"
     local conf f
     for conf in deploy.conf deploy-ovms.conf deploy-sglang.conf deploy-llamacpp.conf; do
         f="$REPO_ROOT/02-local-inferencing/$conf"
