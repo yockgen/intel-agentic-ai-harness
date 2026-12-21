@@ -621,9 +621,9 @@ _podman_socket_ping() {
 }
 
 # ensure_podman_socket — the real user's rootless Podman API socket backs the
-# docker-compatible API (docker compose / docker-compose on podman-docker hosts
-# talk to it via DOCKER_HOST). Enable + start it, then confirm the API answers.
-# Warn-only: podman-compose drives podman directly and doesn't need the socket.
+# docker-compatible API (the inference stack's `docker` CLI on podman-docker
+# hosts talks to it via DOCKER_HOST). Enable + start it, then confirm it answers.
+# Warn-only: the demo no longer uses containers.
 ensure_podman_socket() {
     command -v podman >/dev/null 2>&1 || return 0
     local uid sock elapsed=0
@@ -898,19 +898,15 @@ demo_reset() {
         log_info "Hermes local model config cleared (best effort)"
     fi
 
-    log_info "Stopping and removing demo containers..."
+    log_info "Stopping the demo server..."
     if [[ "$DRY_RUN" -eq 1 ]]; then
-        log_info "[dry-run] would run 'deploy.sh down' and remove demo containers"
+        log_info "[dry-run] would run 'deploy.sh down' to stop the demo server"
     else
-        # Route every demo/podman operation through the real user so it targets
-        # the same rootless store the stack actually lives in.
+        # The demo is a Node process now (no containers); deploy.sh down stops it.
         _demo_deploy down 2>/dev/null || true
-        for c in pos-backend pos-frontend pos-postgres pos-mqtt; do
-            as_real_user podman rm -f "$c" 2>/dev/null || true
-        done
         as_real_user docker image prune -f >/dev/null 2>&1 || true
     fi
-    log_info "Done — all demo and inference containers removed, Hermes model config cleared."
+    log_info "Done — demo server stopped, inference containers removed, Hermes model config cleared."
 }
 
 # ---------------------------------------------------------------------------
@@ -1158,18 +1154,9 @@ cmd_doctor() {
             log_warn "  [missing] $bin"; missing=1
         fi
     done
-    if docker_is_podman; then
-        if command -v podman-compose >/dev/null 2>&1 || command -v docker-compose >/dev/null 2>&1; then
-            log_info "  [ok] compose provider ($(compose_bin)) — docker is a podman-docker shim"
-        else
-            log_warn "  [missing] compose provider. Install: sudo apt install podman-compose"
-            missing=1
-        fi
-    elif docker compose version >/dev/null 2>&1 || command -v docker-compose >/dev/null 2>&1; then
-        log_info "  [ok] docker compose"
-    else
-        log_warn "  [missing] docker compose (plugin or docker-compose binary)"; missing=1
-    fi
+    # The EdgeMart demo and the inference stack both use the container runtime
+    # directly (no compose). `docker` is validated in the required-tools loop
+    # above; `podman` (incl. the podman-docker shim) is checked below.
     if command -v podman >/dev/null 2>&1; then
         log_info "  [ok] podman -> $(command -v podman)"
         if command -v pasta >/dev/null 2>&1; then
