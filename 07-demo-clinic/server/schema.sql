@@ -51,6 +51,8 @@ CREATE TABLE IF NOT EXISTS prescriptions (
     frequency        TEXT NOT NULL,
     duration         TEXT NOT NULL,
     instructions     TEXT NOT NULL DEFAULT '',
+    dispense_status  TEXT NOT NULL DEFAULT 'prepared' CHECK (dispense_status IN ('pending', 'prepared')),
+    prepared_at      TEXT,
     created_at       TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
 

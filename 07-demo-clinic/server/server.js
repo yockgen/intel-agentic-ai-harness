@@ -76,6 +76,18 @@ app.post('/api/waiting/:patientId/status', (req, res) => {
   }
 });
 
+app.get('/api/dispense', (req, res) => {
+  res.json({ pending_count: db.pendingDispenseCount(), rows: db.listDispense() });
+});
+
+app.post('/api/dispense/:id/prepare', (req, res) => {
+  try {
+    res.json(db.prepareDispense(req.params.id));
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
 app.post('/api/visits', (req, res) => {
   try {
     res.status(201).json(db.createVisit(req.body || {}));
@@ -91,11 +103,12 @@ function systemPrompt(patientId) {
     : 'No chart is open. Use the patient ID the doctor names. Do not assume a patient.';
   return (
     'You are the chart assistant for Northline Clinic. You have tools to read a patient chart, ' +
-    "today's waiting list, recent visits, and the medication formulary. Be concise. " +
+    "today's waiting list, the medicine-preparation queue, recent visits, and the medication formulary. Be concise. " +
     `Today's date is ${today}. ${openChart} ` +
     'Do not invent diagnoses, medications, or doses that are not in the chart or formulary. ' +
     'If the chart has no record, say so. Do not recommend new treatment. ' +
     'For who is waiting or who is next, call get_waiting_list. ' +
+    'For medicines still to prepare, call get_dispense_queue. ' +
     'For who was seen today, call list_recent_visits with days=0.'
   );
 }

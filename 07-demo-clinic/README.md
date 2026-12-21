@@ -17,7 +17,7 @@ with any other demo.
 2. **Chart MCP server** (`server/mcp-server.js`) — runs **inside the same
    container**. Hermes spawns `server/mcp-stdio.sh`, which execs the MCP server
    over stdio. Tools: `get_patient_chart`, `get_waiting_list`,
-   `search_medications`, `list_recent_visits` (`days=0` is today), `get_schema`,
+   `search_medications`, `get_dispense_queue`, `list_recent_visits` (`days=0` is today), `get_schema`,
    `run_query` (SELECT-only).
 3. **Hermes gateway** — the agent runtime already listening on port **3001**.
    `./deploy.sh up` registers the `clinic-chart` MCP entry and reloads the gateway.
@@ -52,8 +52,9 @@ flowchart LR
 
 | Tab | Who uses it | What it does |
 |---|---|---|
-| Patients | Doctor | Load a chart by patient ID. History, prescriptions, and remarks are on this screen, with the form for the next visit. |
+| Patients | Doctor | Load a chart by patient ID. History and New visit are sub-tabs. New visit is full width, and Save visit stays pinned while medicines are added. |
 | Waiting list | Nurse | Add an arrival by patient ID and a reason. Call in, or mark done. Saving a visit also marks that ID done. |
+| Prepare medicine | Nurse | Medicines from visits the doctor just saved. Mark each line prepared. Allergies are on the row. |
 | Register | Nurse | Create a patient. The new ID is a Malaysian IC whose first 6 digits are the date of birth (YYMMDD). This does not put them in the queue. |
 
 The chatbot stays in the right-hand column on every tab. With a chart open, follow-up questions stay on that patient ID.

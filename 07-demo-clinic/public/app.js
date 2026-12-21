@@ -19,6 +19,17 @@ function selectTab(name) {
     panel.hidden = !on;
   }
   if (name === 'waiting') loadWaiting();
+  if (name === 'dispense') loadDispense();
+}
+
+function selectSubtab(name) {
+  for (const tab of document.querySelectorAll('.subtab')) {
+    const on = tab.dataset.subtab === name;
+    tab.classList.toggle('active', on);
+    tab.setAttribute('aria-selected', on ? 'true' : 'false');
+  }
+  $('#sub-history').hidden = name !== 'history';
+  $('#visit-form').hidden = name !== 'visit';
 }
 
 function fmtWhen(value) {
@@ -40,6 +51,17 @@ function ageOf(dob) {
 function setMsg(el, text, isError) {
   el.textContent = text || '';
   el.classList.toggle('error', Boolean(isError));
+}
+
+async function refreshDispenseCount() {
+  try {
+    const data = await (await fetch('/api/dispense')).json();
+    const n = data.pending_count || 0;
+    $('#dispense-tab').textContent = n ? `Prepare medicine (${n})` : 'Prepare medicine';
+    return data;
+  } catch {
+    return null;
+  }
 }
 
 async function refreshWaitingCount() {
@@ -162,7 +184,16 @@ function renderChart(chart) {
   $('#chart').hidden = false;
 }
 
+function resetChat(patientId) {
+  history.length = 0;
+  $('#chat-log').replaceChildren();
+  addMsg('assistant', patientId
+    ? `New chart session for ${patientId}. The previous chat was cleared.`
+    : 'Chat cleared.');
+}
+
 async function loadPatient(id) {
+  const previousId = openPatientId;
   setMsg($('#load-msg'), '');
   const res = await fetch(`/api/patients/${encodeURIComponent(id)}`);
   const data = await res.json().catch(() => ({}));
@@ -171,11 +202,13 @@ async function loadPatient(id) {
     $('#chart').hidden = true;
     $('#chat-input').placeholder = 'Ask about a patient ID or who is waiting…';
     setMsg($('#load-msg'), data.error || 'Patient not found', true);
+    if (previousId) resetChat('');
     return;
   }
   clearVisitForm();
   renderChart(data);
   setMsg($('#load-msg'), '');
+  if (data.id !== previousId) resetChat(data.id);
 }
 
 function renderWaiting(rows) {
@@ -270,9 +303,10 @@ async function sendChat(message) {
   addMsg('user', message);
   history.push({ role: 'user', content: message });
   const input = $('#chat-input');
-  const sendBtn = $('#chat-form button');
+  const sendBtn = $('#chat-send');
+  const summaryBtn = $('#chat-summary');
   input.value = '';
-  input.disabled = sendBtn.disabled = true;
+  input.disabled = sendBtn.disabled = summaryBtn.disabled = true;
 
   const bubble = addMsg('assistant', '');
   let answer = '';
@@ -334,7 +368,7 @@ async function sendChat(message) {
     bubble.className = 'msg error';
     bubble.textContent = `connection error: ${err.message}`;
   } finally {
-    input.disabled = sendBtn.disabled = false;
+    input.disabled = sendBtn.disabled = summaryBtn.disabled = false;
     input.focus();
   }
 }
@@ -483,7 +517,9 @@ $('#visit-form').addEventListener('submit', async (event) => {
   renderChart(data.chart);
   setMsg($('#visit-msg'), `Saved ${data.visit_number}`);
   refreshWaitingCount();
+  refreshDispenseCount();
   if (!$('#panel-waiting').hidden) loadWaiting();
+  if (!$('#panel-dispense').hidden) loadDispense();
 });
 
 $('#waiting-form').addEventListener('submit', async (event) => {
@@ -534,16 +570,91 @@ $('#register-form').addEventListener('submit', async (event) => {
   setMsg($('#register-msg'), `${data.name} is registered. Use this ID on the waiting list.`);
 });
 
+const SUMMARY_PROMPT = "summarize this patient's illnesses and prescriptions, and things to be careful on";
+
+$('#chat-summary').addEventListener('click', () => {
+  if (!openPatientId) {
+    addMsg('error', 'Load a patient ID first.');
+    return;
+  }
+  $('#chat-input').value = SUMMARY_PROMPT;
+  sendChat(SUMMARY_PROMPT);
+});
+
 $('#chat-form').addEventListener('submit', (event) => {
   event.preventDefault();
   const message = $('#chat-input').value.trim();
   if (message) sendChat(message);
 });
 
+function renderDispense(rows) {
+  const body = $('#dispense-body');
+  body.replaceChildren();
+  if (!rows.length) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 8;
+    td.className = 'muted';
+    td.textContent = 'Nothing to prepare.';
+    tr.appendChild(td);
+    body.appendChild(tr);
+    return;
+  }
+  for (const row of rows) {
+    const tr = document.createElement('tr');
+    const medicine = `${row.medication_name}, ${row.frequency}, ${row.duration}`;
+    const cells = [fmtWhen(row.created_at), row.patient_id, row.patient_name, row.allergies || 'None', medicine, row.dose];
+    cells.forEach((value, index) => {
+      const td = document.createElement('td');
+      td.textContent = value;
+      if (index === 3 && value && value !== 'None') td.className = 'allergy';
+      tr.appendChild(td);
+    });
+    const status = document.createElement('td');
+    const badge = document.createElement('span');
+    badge.className = `badge ${row.dispense_status}`;
+    badge.textContent = row.dispense_status;
+    status.appendChild(badge);
+    tr.appendChild(status);
+    const actions = document.createElement('td');
+    if (row.dispense_status === 'pending') {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'ghost-btn';
+      button.textContent = 'Prepared';
+      button.addEventListener('click', () => markPrepared(row.id));
+      actions.appendChild(button);
+    }
+    tr.appendChild(actions);
+    body.appendChild(tr);
+  }
+}
+
+async function loadDispense() {
+  const data = await refreshDispenseCount();
+  renderDispense((data && data.rows) || []);
+}
+
+async function markPrepared(id) {
+  setMsg($('#dispense-msg'), '');
+  const res = await fetch(`/api/dispense/${encodeURIComponent(id)}/prepare`, { method: 'POST' });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    setMsg($('#dispense-msg'), data.error || 'Could not mark the medicine prepared', true);
+    return;
+  }
+  await loadDispense();
+}
+
 for (const tab of document.querySelectorAll('.tab')) {
   tab.addEventListener('click', () => selectTab(tab.dataset.tab));
 }
+for (const tab of document.querySelectorAll('.subtab')) {
+  tab.addEventListener('click', () => selectSubtab(tab.dataset.subtab));
+}
 $('#waiting-refresh').addEventListener('click', loadWaiting);
+$('#dispense-refresh').addEventListener('click', loadDispense);
 
 loadMedications().catch(() => setMsg($('#load-msg'), 'Could not load the formulary', true));
 refreshWaitingCount();
+refreshDispenseCount();

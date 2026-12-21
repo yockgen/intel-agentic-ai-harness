@@ -29,6 +29,11 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: {}, required: [] },
   },
   {
+    name: 'get_dispense_queue',
+    description: 'Medicines the nurse still needs to prepare, plus lines prepared today. Pending lines come from visits the doctor just saved.',
+    inputSchema: { type: 'object', properties: {}, required: [] },
+  },
+  {
     name: 'search_medications',
     description: 'Search the clinic formulary by name, strength, or form',
     inputSchema: {
@@ -73,6 +78,8 @@ function handleTool(name, args) {
       return db.getPatientChart(args.patient_id) || { error: 'Patient not found' };
     case 'get_waiting_list':
       return { waiting_count: db.waitingCount(), rows: db.listWaiting() };
+    case 'get_dispense_queue':
+      return { pending_count: db.pendingDispenseCount(), rows: db.listDispense() };
     case 'search_medications':
       return db.searchMedications(args);
     case 'list_recent_visits':

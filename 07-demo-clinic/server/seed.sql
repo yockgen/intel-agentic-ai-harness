@@ -39,40 +39,40 @@ SELECT v.num, v.patient_id, v.complaint, v.diagnosis, v.remark, 'Dr. Chen', 'see
 FROM (
     SELECT 'V-1001-1' AS num, '780412075030' AS patient_id, '-70 days' AS offset,
            'Follow-up for high blood pressure' AS complaint, 'Essential hypertension' AS diagnosis,
-           'Blood pressure 148/92. Started amlodipine. Advised home readings.' AS remark UNION ALL
+           'Blood pressure 148/92. Started amlodipine and lisinopril, plus atorvastatin. Penicillin allergy noted. Advised home readings.' AS remark UNION ALL
     SELECT 'V-1001-2', '780412075030', '-20 days',
            'Blood pressure review', 'Essential hypertension',
-           'Home readings mostly under 135/85. Continue the current dose.' UNION ALL
+           'Home readings mostly under 135/85. Continue amlodipine, lisinopril, and atorvastatin.' UNION ALL
     SELECT 'V-1002-1', '901103075031', '-12 days',
            'Wheeze after climbing stairs', 'Asthma flare',
-           'Chest clear between episodes. Started a reliever inhaler.' UNION ALL
+           'Chest clear between episodes. Reliever inhaler, loratadine for the allergic trigger, paracetamol for the ache.' UNION ALL
     SELECT 'V-1002-2', '901103075031', '-2 days',
            'Asthma review', 'Asthma, improved',
-           'Fewer episodes. Keep the inhaler for exercise.' UNION ALL
+           'Fewer episodes. Keep the inhaler for exercise, loratadine in the morning, and a short paracetamol course.' UNION ALL
     SELECT 'V-1003-1', '850621075042', '-8 days',
            'Burning on urination for two days', 'Urinary tract infection',
-           'No fever. Sulfa allergy noted, so nitrofurantoin was chosen.' UNION ALL
+           'No fever. Sulfa allergy noted, so nitrofurantoin was chosen. Paracetamol for pain. Omeprazole while on the antibiotic.' UNION ALL
     SELECT 'V-1004-1', '620130075013', '-45 days',
            'Diabetes review', 'Type 2 diabetes mellitus',
-           'Discussed meals. Asked for a fasting glucose log.' UNION ALL
+           'Discussed meals. Started metformin, lisinopril, and atorvastatin. Asked for a fasting glucose log.' UNION ALL
     SELECT 'V-1004-2', '620130075013', '-10 days',
            'Glucose log review', 'Type 2 diabetes mellitus',
-           'Fasting values around 7 mmol/L. Continue metformin.' UNION ALL
+           'Fasting values around 7 mmol/L. Continue metformin, lisinopril, and atorvastatin.' UNION ALL
     SELECT 'V-1005-1', '010914075024', '-5 days',
            'Sneezing and itchy eyes', 'Allergic rhinitis',
-           'Seasonal symptoms. No wheeze.' UNION ALL
+           'Seasonal symptoms. No wheeze. Loratadine in the morning, cetirizine at night if still itchy, paracetamol for the sinus ache.' UNION ALL
     SELECT 'V-1006-1', '721208075015', '-30 days',
            'Heartburn after late meals', 'Gastroesophageal reflux',
-           'Aspirin allergy is on file. Started omeprazole.' UNION ALL
+           'Aspirin allergy is on file, so no ibuprofen. Omeprazole, paracetamol for the burn, and atorvastatin.' UNION ALL
     SELECT 'V-1006-2', '721208075015', '-3 days',
            'Heartburn still present', 'Gastroesophageal reflux',
-           'Avoid food within three hours of bed. Continue omeprazole.' UNION ALL
+           'Avoid food within three hours of bed. Continue omeprazole, paracetamol, and atorvastatin. Still no aspirin or ibuprofen.' UNION ALL
     SELECT 'V-1007-1', '550302075036', '-15 days',
            'Knee pain on stairs', 'Osteoarthritis of the knee',
-           'No swelling. Paracetamol for pain. Avoid ibuprofen for now.' UNION ALL
+           'No swelling. Paracetamol for the knee, not ibuprofen. Also continued amlodipine, lisinopril, and atorvastatin.' UNION ALL
     SELECT 'V-1008-1', '880719075017', '-25 days',
            'Productive cough for four days', 'Acute bronchitis',
-           'No penicillin allergy. Advised to finish the antibiotic course.'
+           'No penicillin allergy. Finish the amoxicillin. Salbutamol if wheezy, paracetamol for fever, loratadine for the runny nose.'
 ) v
 WHERE NOT EXISTS (SELECT 1 FROM visits x WHERE x.visit_number = v.num);
 
@@ -81,17 +81,43 @@ SELECT vis.id, v.patient_id, v.medication_id, v.medication_name, v.dose, v.frequ
 FROM (
     SELECT 'V-1001-1' AS visit_number, '780412075030' AS patient_id, 'M-01' AS medication_id, 'Amlodipine' AS medication_name,
            '5 mg' AS dose, 'once daily' AS frequency, '90 days' AS duration, 'Take in the morning.' AS instructions UNION ALL
+    SELECT 'V-1001-1', '780412075030', 'M-10', 'Lisinopril', '10 mg', 'once daily', '90 days', 'Take in the morning. Skip if dizzy.' UNION ALL
+    SELECT 'V-1001-1', '780412075030', 'M-09', 'Atorvastatin', '20 mg', 'once nightly', '90 days', 'Take at night.' UNION ALL
     SELECT 'V-1001-2', '780412075030', 'M-01', 'Amlodipine', '5 mg', 'once daily', '90 days', 'Continue the morning dose.' UNION ALL
+    SELECT 'V-1001-2', '780412075030', 'M-10', 'Lisinopril', '10 mg', 'once daily', '90 days', 'Continue in the morning.' UNION ALL
+    SELECT 'V-1001-2', '780412075030', 'M-09', 'Atorvastatin', '20 mg', 'once nightly', '90 days', 'Continue at night.' UNION ALL
     SELECT 'V-1002-1', '901103075031', 'M-03', 'Salbutamol inhaler', '2 puffs', 'as needed', '30 days', 'Use before exercise and if wheezy.' UNION ALL
+    SELECT 'V-1002-1', '901103075031', 'M-05', 'Loratadine', '10 mg', 'once daily', '14 days', 'Take in the morning for the allergic trigger.' UNION ALL
+    SELECT 'V-1002-1', '901103075031', 'M-07', 'Paracetamol', '500 mg', 'up to four times daily', '5 days', 'For chest ache. Do not exceed 4 g a day.' UNION ALL
     SELECT 'V-1002-2', '901103075031', 'M-03', 'Salbutamol inhaler', '2 puffs', 'as needed', '30 days', 'Keep using before exercise.' UNION ALL
-    SELECT 'V-1003-1', '850621075042', 'M-04', 'Nitrofurantoin', '100 mg', 'twice daily', '5 days', 'Finish the course. Take with food.' UNION ALL
+    SELECT 'V-1002-2', '901103075031', 'M-05', 'Loratadine', '10 mg', 'once daily', '14 days', 'Continue in the morning.' UNION ALL
+    SELECT 'V-1002-2', '901103075031', 'M-07', 'Paracetamol', '500 mg', 'up to four times daily', '3 days', 'Only if the ache remains.' UNION ALL
+    SELECT 'V-1003-1', '850621075042', 'M-04', 'Nitrofurantoin', '100 mg', 'twice daily', '5 days', 'Finish the course. Take with food. Sulfa allergy on file.' UNION ALL
+    SELECT 'V-1003-1', '850621075042', 'M-07', 'Paracetamol', '500 mg', 'up to four times daily', '3 days', 'For burning discomfort.' UNION ALL
+    SELECT 'V-1003-1', '850621075042', 'M-06', 'Omeprazole', '20 mg', 'once daily', '5 days', 'Take before breakfast while on the antibiotic.' UNION ALL
     SELECT 'V-1004-1', '620130075013', 'M-02', 'Metformin', '500 mg', 'twice daily', '90 days', 'Take with meals.' UNION ALL
+    SELECT 'V-1004-1', '620130075013', 'M-10', 'Lisinopril', '10 mg', 'once daily', '90 days', 'Take in the morning.' UNION ALL
+    SELECT 'V-1004-1', '620130075013', 'M-09', 'Atorvastatin', '20 mg', 'once nightly', '90 days', 'Take at night.' UNION ALL
     SELECT 'V-1004-2', '620130075013', 'M-02', 'Metformin', '500 mg', 'twice daily', '90 days', 'Continue with meals.' UNION ALL
+    SELECT 'V-1004-2', '620130075013', 'M-10', 'Lisinopril', '10 mg', 'once daily', '90 days', 'Continue in the morning.' UNION ALL
+    SELECT 'V-1004-2', '620130075013', 'M-09', 'Atorvastatin', '20 mg', 'once nightly', '90 days', 'Continue at night.' UNION ALL
     SELECT 'V-1005-1', '010914075024', 'M-05', 'Loratadine', '10 mg', 'once daily', '14 days', 'Take in the morning.' UNION ALL
-    SELECT 'V-1006-1', '721208075015', 'M-06', 'Omeprazole', '20 mg', 'once daily', '30 days', 'Take before breakfast.' UNION ALL
+    SELECT 'V-1005-1', '010914075024', 'M-12', 'Cetirizine', '10 mg', 'once nightly', '14 days', 'At night only if the morning tablet is not enough.' UNION ALL
+    SELECT 'V-1005-1', '010914075024', 'M-07', 'Paracetamol', '500 mg', 'up to four times daily', '5 days', 'For sinus ache.' UNION ALL
+    SELECT 'V-1006-1', '721208075015', 'M-06', 'Omeprazole', '20 mg', 'once daily', '30 days', 'Take before breakfast. Aspirin allergy on file.' UNION ALL
+    SELECT 'V-1006-1', '721208075015', 'M-07', 'Paracetamol', '500 mg', 'up to four times daily', '7 days', 'For the burn. Do not use aspirin or ibuprofen.' UNION ALL
+    SELECT 'V-1006-1', '721208075015', 'M-09', 'Atorvastatin', '20 mg', 'once nightly', '90 days', 'Take at night.' UNION ALL
     SELECT 'V-1006-2', '721208075015', 'M-06', 'Omeprazole', '20 mg', 'once daily', '30 days', 'Continue before breakfast.' UNION ALL
-    SELECT 'V-1007-1', '550302075036', 'M-07', 'Paracetamol', '500 mg', 'up to four times daily', '7 days', 'Use when the knee is painful.' UNION ALL
-    SELECT 'V-1008-1', '880719075017', 'M-08', 'Amoxicillin', '500 mg', 'three times daily', '7 days', 'Finish all the capsules.'
+    SELECT 'V-1006-2', '721208075015', 'M-07', 'Paracetamol', '500 mg', 'up to four times daily', '5 days', 'Still no aspirin or ibuprofen.' UNION ALL
+    SELECT 'V-1006-2', '721208075015', 'M-09', 'Atorvastatin', '20 mg', 'once nightly', '90 days', 'Continue at night.' UNION ALL
+    SELECT 'V-1007-1', '550302075036', 'M-07', 'Paracetamol', '500 mg', 'up to four times daily', '7 days', 'For the knee. Do not use ibuprofen.' UNION ALL
+    SELECT 'V-1007-1', '550302075036', 'M-01', 'Amlodipine', '5 mg', 'once daily', '90 days', 'Continue in the morning.' UNION ALL
+    SELECT 'V-1007-1', '550302075036', 'M-10', 'Lisinopril', '10 mg', 'once daily', '90 days', 'Continue in the morning.' UNION ALL
+    SELECT 'V-1007-1', '550302075036', 'M-09', 'Atorvastatin', '20 mg', 'once nightly', '90 days', 'Continue at night.' UNION ALL
+    SELECT 'V-1008-1', '880719075017', 'M-08', 'Amoxicillin', '500 mg', 'three times daily', '7 days', 'Finish all the capsules. No penicillin allergy.' UNION ALL
+    SELECT 'V-1008-1', '880719075017', 'M-03', 'Salbutamol inhaler', '2 puffs', 'as needed', '14 days', 'If the cough is wheezy.' UNION ALL
+    SELECT 'V-1008-1', '880719075017', 'M-07', 'Paracetamol', '500 mg', 'up to four times daily', '5 days', 'For fever.' UNION ALL
+    SELECT 'V-1008-1', '880719075017', 'M-05', 'Loratadine', '10 mg', 'once daily', '7 days', 'For the runny nose.'
 ) v
 JOIN visits vis ON vis.visit_number = v.visit_number
 WHERE NOT EXISTS (

@@ -21,6 +21,7 @@
       <nav class="tabs" role="tablist">
         <button class="tab active" data-tab="patients" role="tab" aria-selected="true">Patients</button>
         <button class="tab" data-tab="waiting" role="tab" aria-selected="false">Waiting list</button>
+        <button class="tab" id="dispense-tab" data-tab="dispense" role="tab" aria-selected="false">Prepare medicine</button>
         <button class="tab" data-tab="register" role="tab" aria-selected="false">Register</button>
       </nav>
 
@@ -39,19 +40,21 @@
 
           <div id="chart" hidden>
             <div id="identity" class="identity"></div>
-            <div class="chart-grid">
-              <div class="history-col">
-                <h2>History</h2>
-                <div id="visit-list" class="visit-list"></div>
-              </div>
-              <form id="visit-form" class="visit-form">
-                <h2>New visit</h2>
+            <nav class="subtabs" role="tablist">
+              <button type="button" class="subtab active" data-subtab="history" role="tab" aria-selected="true">History</button>
+              <button type="button" class="subtab" data-subtab="visit" role="tab" aria-selected="false">New visit</button>
+            </nav>
+            <div id="sub-history" class="subpanel">
+              <div id="visit-list" class="visit-list"></div>
+            </div>
+            <form id="visit-form" class="visit-form subpanel" hidden>
+              <div class="visit-scroll">
                 <label for="complaint">Chief complaint</label>
-                <textarea id="complaint" rows="2" required></textarea>
+                <textarea id="complaint" rows="4" required></textarea>
                 <label for="diagnosis">Diagnosis</label>
                 <input id="diagnosis" type="text" required />
                 <label for="remark">Doctor's remark</label>
-                <textarea id="remark" rows="3"></textarea>
+                <textarea id="remark" rows="5"></textarea>
                 <label for="medication">Prescription</label>
                 <select id="medication"></select>
                 <div class="rx-fields">
@@ -61,10 +64,12 @@
                 </div>
                 <button id="add-rx" type="button" class="ghost-btn">Add to slip</button>
                 <ul id="slip" class="slip"></ul>
+              </div>
+              <div class="visit-savebar">
                 <button type="submit" class="save">Save visit</button>
                 <p id="visit-msg" class="form-msg"></p>
-              </form>
-            </div>
+              </div>
+            </form>
           </div>
         </section>
       </div>
@@ -89,6 +94,25 @@
                 <tr><th>Arrived</th><th>Patient ID</th><th>Name</th><th>Reason</th><th>Status</th><th></th></tr>
               </thead>
               <tbody id="waiting-body"><tr><td colspan="6" class="muted">Loading…</td></tr></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <div class="tab-panel" id="panel-dispense" role="tabpanel" hidden>
+        <section class="panel">
+          <div class="history-head">
+            <h2>Prepare medicine</h2>
+            <button id="dispense-refresh" class="ghost-btn" type="button">Refresh</button>
+          </div>
+          <p class="muted">Lines appear here when the doctor saves a visit with a prescription.</p>
+          <p id="dispense-msg" class="form-msg"></p>
+          <div class="history-scroll">
+            <table class="history-table">
+              <thead>
+                <tr><th>Time</th><th>Patient ID</th><th>Name</th><th>Allergies</th><th>Medicine</th><th>Dose</th><th>Status</th><th></th></tr>
+              </thead>
+              <tbody id="dispense-body"><tr><td colspan="8" class="muted">Loading…</td></tr></tbody>
             </table>
           </div>
         </section>
@@ -126,9 +150,10 @@
       <div id="chat-log" class="chat-log">
         <div class="msg assistant">Ask about the open chart, or who is waiting. After you load an ID, try "summarize this patient's illnesses and prescriptions".</div>
       </div>
+      <button id="chat-summary" class="chat-shortcut" type="button">Summarize this patient</button>
       <form id="chat-form" class="chat-form">
         <input id="chat-input" type="text" autocomplete="off" placeholder="Ask about a patient ID or who is waiting…" />
-        <button type="submit">Send</button>
+        <button id="chat-send" type="submit">Send</button>
       </form>
     </section>
   </main>

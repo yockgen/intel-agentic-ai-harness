@@ -31,10 +31,13 @@ test('db seeds patients, scripted visits, and a waiting list', () => {
   assert.equal(chart.id.slice(0, 6), '780412');
   assert.equal(Number(chart.id.slice(-1)) % 2, 0);
   assert.ok(chart.visits.length >= 2, 'expected a scripted history');
-  assert.ok(chart.visits.some((visit) => visit.prescriptions.length > 0));
+  assert.ok(chart.visits.every((visit) => visit.prescriptions.length >= 3), 'expected 3 or more medicines on a visit');
+  const nora = db.getPatientChart('550302075036');
+  assert.ok(nora.visits.some((visit) => visit.prescriptions.length >= 4));
   const waiting = db.listWaiting().filter((row) => row.status !== 'done');
   assert.ok(waiting.length >= 3, 'expected seeded people still waiting');
   assert.equal(db.waitingCount(), waiting.length);
+  assert.equal(db.pendingDispenseCount(), 0, 'seeded history is already prepared');
 });
 
 test('register assigns the next patient ID', () => {
@@ -82,6 +85,12 @@ test('saving a visit stores the remark and closes the open queue row', () => {
   const stillOpen = db.listWaiting().find((row) => row.patient_id === '780412075030' && row.status !== 'done');
   assert.equal(stillOpen, undefined);
   assert.ok(db.listRecentVisits(0).some((visit) => visit.patient_id === '780412075030'));
+  assert.equal(db.pendingDispenseCount(), 1);
+  const line = db.listDispense().find((row) => row.patient_id === '780412075030' && row.dispense_status === 'pending');
+  assert.equal(line.medication_name, 'Amlodipine');
+  assert.equal(line.allergies, 'Penicillin');
+  assert.equal(db.prepareDispense(line.id).dispense_status, 'prepared');
+  assert.equal(db.pendingDispenseCount(), 0);
 });
 
 test('run_query rejects non-SELECT statements', () => {
@@ -92,6 +101,7 @@ test('run_query rejects non-SELECT statements', () => {
 test('mcp exposes the chart tools', () => {
   const names = TOOLS.map((tool) => tool.name).sort();
   assert.deepEqual(names, [
+    'get_dispense_queue',
     'get_patient_chart',
     'get_schema',
     'get_waiting_list',

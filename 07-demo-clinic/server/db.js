@@ -26,6 +26,13 @@ function open() {
 
 function init() {
   db.exec(fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8'));
+  const cols = db.prepare('PRAGMA table_info(prescriptions)').all().map((col) => col.name);
+  if (!cols.includes('dispense_status')) {
+    db.exec("ALTER TABLE prescriptions ADD COLUMN dispense_status TEXT NOT NULL DEFAULT 'prepared'");
+  }
+  if (!cols.includes('prepared_at')) {
+    db.exec('ALTER TABLE prescriptions ADD COLUMN prepared_at TEXT');
+  }
   db.exec(fs.readFileSync(path.join(__dirname, 'seed.sql'), 'utf8'));
 }
 
@@ -245,8 +252,8 @@ function createVisit(body = {}) {
     VALUES (?, ?, ?, ?, ?, ?, 'chart', ?, ?)`);
   const insertRx = database.prepare(`
     INSERT INTO prescriptions
-      (visit_id, patient_id, medication_id, medication_name, dose, frequency, duration, instructions, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+      (visit_id, patient_id, medication_id, medication_name, dose, frequency, duration, instructions, dispense_status, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`);
   const markDone = database.prepare(`
     UPDATE waiting_list SET status = 'done', done_at = ?
     WHERE patient_id = ? AND status != 'done'`);
@@ -271,6 +278,38 @@ function createVisit(body = {}) {
   });
 
   return { visit_number: run(), chart: getPatientChart(pid) };
+}
+
+function listDispense() {
+  return open().prepare(`
+    SELECT pr.id, pr.patient_id, p.name AS patient_name, p.allergies,
+           v.visit_number, v.visit_date, pr.medication_name, pr.dose,
+           pr.frequency, pr.duration, pr.instructions, pr.dispense_status,
+           pr.created_at, pr.prepared_at
+    FROM prescriptions pr
+    JOIN patients p ON p.id = pr.patient_id
+    JOIN visits v ON v.id = pr.visit_id
+    WHERE pr.dispense_status = 'pending'
+       OR (pr.dispense_status = 'prepared' AND date(pr.prepared_at) = date('now','localtime'))
+    ORDER BY CASE pr.dispense_status WHEN 'pending' THEN 0 ELSE 1 END, pr.created_at`).all();
+}
+
+function pendingDispenseCount() {
+  return open().prepare(
+    "SELECT COUNT(*) AS n FROM prescriptions WHERE dispense_status = 'pending'"
+  ).get().n;
+}
+
+function prepareDispense(id) {
+  const database = open();
+  const row = database.prepare('SELECT id, dispense_status FROM prescriptions WHERE id = ?').get(String(id || ''));
+  if (!row) throw new Error('Prescription not found');
+  if (row.dispense_status !== 'prepared') {
+    database.prepare(
+      "UPDATE prescriptions SET dispense_status = 'prepared', prepared_at = ? WHERE id = ?"
+    ).run(nowLocal(), row.id);
+  }
+  return listDispense().find((line) => line.id === row.id);
 }
 
 function listRecentVisits(days = 0) {
@@ -320,6 +359,9 @@ module.exports = {
   addWaiting,
   setWaitingStatus,
   createVisit,
+  listDispense,
+  pendingDispenseCount,
+  prepareDispense,
   listRecentVisits,
   getSchema,
   runSelect,
