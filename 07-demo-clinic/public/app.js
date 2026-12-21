@@ -6,6 +6,15 @@ const $ = (sel) => document.querySelector(sel);
 let medications = [];
 let slip = [];
 let openPatientId = '';
+let currentRole = '';
+
+// Same-origin fetch that always sends the session cookie and bounces to the
+// login screen on 401 (an expired or missing session).
+async function apiFetch(url, opts = {}) {
+  const res = await fetch(url, { credentials: 'same-origin', ...opts });
+  if (res.status === 401) showLogin();
+  return res;
+}
 
 function selectTab(name) {
   for (const tab of document.querySelectorAll('.tab')) {
@@ -20,6 +29,7 @@ function selectTab(name) {
   }
   if (name === 'waiting') loadWaiting();
   if (name === 'dispense') loadDispense();
+  if (name === 'inventory') loadInventory();
 }
 
 function selectSubtab(name) {
@@ -55,7 +65,7 @@ function setMsg(el, text, isError) {
 
 async function refreshDispenseCount() {
   try {
-    const data = await (await fetch('/api/dispense')).json();
+    const data = await (await apiFetch('/api/dispense')).json();
     const n = data.pending_count || 0;
     $('#dispense-tab').textContent = n ? `Prepare medicine (${n})` : 'Prepare medicine';
     return data;
@@ -66,7 +76,7 @@ async function refreshDispenseCount() {
 
 async function refreshWaitingCount() {
   try {
-    const data = await (await fetch('/api/waiting')).json();
+    const data = await (await apiFetch('/api/waiting')).json();
     $('#waiting-count').textContent = `waiting: ${data.waiting_count}`;
   } catch {
     $('#waiting-count').textContent = 'waiting: —';
@@ -74,14 +84,17 @@ async function refreshWaitingCount() {
 }
 
 async function loadMedications() {
-  medications = await (await fetch('/api/medications')).json();
+  medications = await (await apiFetch('/api/medications')).json();
   const select = $('#medication');
+  const stockSelect = $('#stock-med');
   select.replaceChildren();
+  stockSelect.replaceChildren();
   for (const med of medications) {
     const option = document.createElement('option');
     option.value = med.id;
     option.textContent = `${med.name} ${med.strength} ${med.form}`;
     select.appendChild(option);
+    stockSelect.appendChild(option.cloneNode(true));
   }
   fillDoseDefaults();
 }
@@ -195,7 +208,7 @@ function resetChat(patientId) {
 async function loadPatient(id) {
   const previousId = openPatientId;
   setMsg($('#load-msg'), '');
-  const res = await fetch(`/api/patients/${encodeURIComponent(id)}`);
+  const res = await apiFetch(`/api/patients/${encodeURIComponent(id)}`);
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     openPatientId = '';
@@ -246,6 +259,7 @@ function renderWaiting(rows) {
     if (row.status === 'waiting' || row.status === 'in_room') {
       actions.appendChild(statusButton(row.patient_id, 'done', 'Done'));
     }
+    actions.appendChild(removeButton(row.patient_id, row.patient_name));
     tr.appendChild(actions);
     body.appendChild(tr);
   }
@@ -258,7 +272,7 @@ function statusButton(patientId, status, label) {
   button.textContent = label;
   button.addEventListener('click', async () => {
     setMsg($('#waiting-msg'), '');
-    const res = await fetch(`/api/waiting/${encodeURIComponent(patientId)}/status`, {
+    const res = await apiFetch(`/api/waiting/${encodeURIComponent(patientId)}/status`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status }),
@@ -271,7 +285,7 @@ function statusButton(patientId, status, label) {
     await loadWaiting();
     if (status === 'in_room') {
       $('#patient-id').value = patientId;
-      hideSuggest();
+      patientSuggest.hide();
       selectTab('patients');
       await loadPatient(patientId);
     }
@@ -279,8 +293,29 @@ function statusButton(patientId, status, label) {
   return button;
 }
 
+function removeButton(patientId, patientName) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'ghost-btn danger';
+  button.textContent = 'Remove';
+  button.title = 'Delete this waiting-list entry';
+  button.addEventListener('click', async () => {
+    if (!confirm(`Remove ${patientName} (${patientId}) from the waiting list?`)) return;
+    setMsg($('#waiting-msg'), '');
+    const res = await apiFetch(`/api/waiting/${encodeURIComponent(patientId)}`, { method: 'DELETE' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setMsg($('#waiting-msg'), data.error || 'Could not remove the entry', true);
+      return;
+    }
+    setMsg($('#waiting-msg'), `Removed ${patientId}`);
+    await loadWaiting();
+  });
+  return button;
+}
+
 async function loadWaiting() {
-  const res = await fetch('/api/waiting');
+  const res = await apiFetch('/api/waiting');
   const data = await res.json();
   $('#waiting-count').textContent = `waiting: ${data.waiting_count}`;
   renderWaiting(data.rows || []);
@@ -313,7 +348,7 @@ async function sendChat(message) {
   let toolEl = null;
 
   try {
-    const res = await fetch('/api/chat', {
+    const res = await apiFetch('/api/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -373,104 +408,110 @@ async function sendChat(message) {
   }
 }
 
-let suggestItems = [];
-let suggestIndex = -1;
-let suggestTimer = null;
+// Prefix autocomplete over patient IDs. Reused by the Patients and Waiting
+// list ID fields; `onChoose` decides what happens when a row is picked.
+function attachSuggest(input, list, onChoose) {
+  let items = [];
+  let index = -1;
+  let timer = null;
 
-function hideSuggest() {
-  const list = $('#patient-suggest');
-  list.hidden = true;
-  list.replaceChildren();
-  suggestItems = [];
-  suggestIndex = -1;
-}
-
-function highlightSuggest() {
-  const items = $('#patient-suggest').querySelectorAll('li');
-  items.forEach((item, index) => item.classList.toggle('active', index === suggestIndex));
-  if (suggestIndex >= 0 && items[suggestIndex]) items[suggestIndex].scrollIntoView({ block: 'nearest' });
-}
-
-function renderSuggest(rows) {
-  const list = $('#patient-suggest');
-  list.replaceChildren();
-  suggestItems = rows;
-  suggestIndex = -1;
-  if (!rows.length) {
+  function hide() {
     list.hidden = true;
-    return;
+    list.replaceChildren();
+    items = [];
+    index = -1;
   }
-  for (const [index, row] of rows.entries()) {
-    const item = document.createElement('li');
-    const id = document.createElement('strong');
-    id.textContent = row.id;
-    const name = document.createElement('span');
-    name.textContent = row.name;
-    item.append(id, name);
-    item.addEventListener('mousedown', (event) => {
+
+  function highlight() {
+    const lis = list.querySelectorAll('li');
+    lis.forEach((li, i) => li.classList.toggle('active', i === index));
+    if (index >= 0 && lis[index]) lis[index].scrollIntoView({ block: 'nearest' });
+  }
+
+  function render(rows) {
+    list.replaceChildren();
+    items = rows;
+    index = -1;
+    if (!rows.length) {
+      list.hidden = true;
+      return;
+    }
+    for (const [i, row] of rows.entries()) {
+      const li = document.createElement('li');
+      const id = document.createElement('strong');
+      id.textContent = row.id;
+      const name = document.createElement('span');
+      name.textContent = row.name;
+      li.append(id, name);
+      li.addEventListener('mousedown', (event) => {
+        event.preventDefault();
+        choose(row.id);
+      });
+      li.addEventListener('mouseenter', () => {
+        index = i;
+        highlight();
+      });
+      list.appendChild(li);
+    }
+    list.hidden = false;
+  }
+
+  async function refresh() {
+    const typed = input.value.replace(/[-\s]/g, '');
+    if (!/^\d+$/.test(typed)) {
+      hide();
+      return;
+    }
+    const res = await apiFetch(`/api/patients?q=${encodeURIComponent(typed)}`);
+    const rows = await res.json().catch(() => []);
+    if (input.value.replace(/[-\s]/g, '') !== typed) return;
+    render(Array.isArray(rows) ? rows : []);
+  }
+
+  function choose(id) {
+    input.value = id;
+    hide();
+    onChoose(id);
+  }
+
+  input.addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(refresh, 120);
+  });
+  input.addEventListener('keydown', (event) => {
+    if (list.hidden || !items.length) return;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
-      chooseSuggest(row.id);
-    });
-    item.addEventListener('mouseenter', () => {
-      suggestIndex = index;
-      highlightSuggest();
-    });
-    list.appendChild(item);
-  }
-  list.hidden = false;
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      index = (index + step + items.length) % items.length;
+      highlight();
+    } else if (event.key === 'Enter' && index >= 0) {
+      event.preventDefault();
+      choose(items[index].id);
+    } else if (event.key === 'Escape') {
+      hide();
+    }
+  });
+  input.addEventListener('blur', () => setTimeout(hide, 150));
+
+  return { refresh, hide, choose, getItems: () => items };
 }
 
-async function chooseSuggest(id) {
-  $('#patient-id').value = id;
-  hideSuggest();
-  await loadPatient(id);
-}
-
-async function refreshSuggest() {
-  const typed = $('#patient-id').value.replace(/[-\s]/g, '');
-  if (!/^\d+$/.test(typed)) {
-    hideSuggest();
-    return;
-  }
-  const res = await fetch(`/api/patients?q=${encodeURIComponent(typed)}`);
-  const rows = await res.json().catch(() => []);
-  if ($('#patient-id').value.replace(/[-\s]/g, '') !== typed) return;
-  renderSuggest(Array.isArray(rows) ? rows : []);
-}
-
-$('#patient-id').addEventListener('input', () => {
-  clearTimeout(suggestTimer);
-  suggestTimer = setTimeout(refreshSuggest, 120);
-});
-
-$('#patient-id').addEventListener('keydown', (event) => {
-  if ($('#patient-suggest').hidden || !suggestItems.length) return;
-  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-    event.preventDefault();
-    const step = event.key === 'ArrowDown' ? 1 : -1;
-    suggestIndex = (suggestIndex + step + suggestItems.length) % suggestItems.length;
-    highlightSuggest();
-  } else if (event.key === 'Enter' && suggestIndex >= 0) {
-    event.preventDefault();
-    chooseSuggest(suggestItems[suggestIndex].id);
-  } else if (event.key === 'Escape') {
-    hideSuggest();
-  }
-});
-
-$('#patient-id').addEventListener('blur', () => setTimeout(hideSuggest, 150));
+const patientSuggest = attachSuggest($('#patient-id'), $('#patient-suggest'), (id) => loadPatient(id));
+const waitSuggest = attachSuggest($('#wait-id'), $('#wait-suggest'), () => $('#wait-reason').focus());
 
 $('#load-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const typed = $('#patient-id').value.replace(/[-\s]/g, '');
   if (!typed) return;
   if (/^\d{12}$/.test(typed)) {
-    hideSuggest();
+    patientSuggest.hide();
     loadPatient(typed);
     return;
   }
-  await refreshSuggest();
-  if (suggestItems.length === 1) chooseSuggest(suggestItems[0].id);
+  await patientSuggest.refresh();
+  const items = patientSuggest.getItems();
+  if (items.length === 1) patientSuggest.choose(items[0].id);
 });
 
 $('#medication').addEventListener('change', fillDoseDefaults);
@@ -492,7 +533,7 @@ $('#visit-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   if (!openPatientId) return;
   setMsg($('#visit-msg'), '');
-  const res = await fetch('/api/visits', {
+  const res = await apiFetch('/api/visits', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -525,7 +566,7 @@ $('#visit-form').addEventListener('submit', async (event) => {
 $('#waiting-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   setMsg($('#waiting-msg'), '');
-  const res = await fetch('/api/waiting', {
+  const res = await apiFetch('/api/waiting', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -546,7 +587,7 @@ $('#waiting-form').addEventListener('submit', async (event) => {
 $('#register-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   setMsg($('#register-msg'), '');
-  const res = await fetch('/api/patients', {
+  const res = await apiFetch('/api/patients', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -570,7 +611,57 @@ $('#register-form').addEventListener('submit', async (event) => {
   setMsg($('#register-msg'), `${data.name} is registered. Use this ID on the waiting list.`);
 });
 
-const SUMMARY_PROMPT = "summarize this patient's illnesses and prescriptions, and things to be careful on";
+$('#stock-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  setMsg($('#stock-msg'), '');
+  const res = await apiFetch('/api/inventory', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      medication_id: $('#stock-med').value,
+      change: $('#stock-qty').value,
+      reason: $('#stock-reason').value,
+      note: $('#stock-note').value,
+    }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    setMsg($('#stock-msg'), data.error || 'Could not record the stock change', true);
+    return;
+  }
+  $('#stock-qty').value = '';
+  $('#stock-note').value = '';
+  setMsg($('#stock-msg'), `Recorded. On hand: ${data.on_hand}.`);
+  loadInventory();
+});
+
+$('#medicine-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  setMsg($('#medicine-msg'), '');
+  const res = await apiFetch('/api/medications', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: $('#med-name').value,
+      strength: $('#med-strength').value,
+      form: $('#med-form').value,
+      quantity: $('#med-qty').value,
+    }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    setMsg($('#medicine-msg'), data.error || 'Could not add the medicine', true);
+    return;
+  }
+  $('#medicine-form').reset();
+  setMsg($('#medicine-msg'), `Added ${data.name} (${data.id}).`);
+  await loadMedications();
+  loadInventory();
+});
+
+$('#inventory-refresh').addEventListener('click', loadInventory);
+
+const SUMMARY_PROMPT = 'Give a clinical summary of this patient: the main ongoing conditions and how they have been trending, the current medicines, and the key cautions to keep in mind, including allergies, medicines to avoid, and anything due for review at the next visit. Keep it to the points that matter clinically.';
 
 $('#chat-summary').addEventListener('click', () => {
   if (!openPatientId) {
@@ -635,9 +726,82 @@ async function loadDispense() {
   renderDispense((data && data.rows) || []);
 }
 
+// ---- Inventory -------------------------------------------------------------
+
+function renderInventory(rows) {
+  const body = $('#inventory-body');
+  body.replaceChildren();
+  if (!rows.length) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 4;
+    td.className = 'muted';
+    td.textContent = 'No medicines yet.';
+    tr.appendChild(td);
+    body.appendChild(tr);
+    return;
+  }
+  for (const row of rows) {
+    const tr = document.createElement('tr');
+    const cells = [row.name, row.strength, row.form];
+    for (const value of cells) {
+      const td = document.createElement('td');
+      td.textContent = value;
+      tr.appendChild(td);
+    }
+    const onHand = document.createElement('td');
+    onHand.textContent = row.on_hand;
+    if (row.on_hand <= 20) onHand.className = 'stock-low';
+    tr.appendChild(onHand);
+    body.appendChild(tr);
+  }
+}
+
+function renderLedger(rows) {
+  const body = $('#ledger-body');
+  body.replaceChildren();
+  if (!rows.length) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 6;
+    td.className = 'muted';
+    td.textContent = 'No transactions yet.';
+    tr.appendChild(td);
+    body.appendChild(tr);
+    return;
+  }
+  for (const row of rows) {
+    const tr = document.createElement('tr');
+    const time = document.createElement('td');
+    time.textContent = fmtWhen(row.created_at);
+    const med = document.createElement('td');
+    med.textContent = row.medication_name;
+    const change = document.createElement('td');
+    change.textContent = row.change > 0 ? `+${row.change}` : String(row.change);
+    change.className = `ledger-change ${row.change >= 0 ? 'pos' : 'neg'}`;
+    const reason = document.createElement('td');
+    reason.textContent = row.reason.replace('_', ' ');
+    const note = document.createElement('td');
+    note.textContent = row.note || '';
+    const by = document.createElement('td');
+    by.textContent = row.actor_name;
+    tr.append(time, med, change, reason, note, by);
+    body.appendChild(tr);
+  }
+}
+
+async function loadInventory() {
+  const [inv, ledger] = await Promise.all([
+    apiFetch('/api/inventory').then((r) => r.json()).catch(() => ({ rows: [] })),
+    apiFetch('/api/inventory/ledger').then((r) => r.json()).catch(() => ({ rows: [] })),
+  ]);
+  renderInventory(inv.rows || []);
+  renderLedger(ledger.rows || []);
+}
+
 async function markPrepared(id) {
   setMsg($('#dispense-msg'), '');
-  const res = await fetch(`/api/dispense/${encodeURIComponent(id)}/prepare`, { method: 'POST' });
+  const res = await apiFetch(`/api/dispense/${encodeURIComponent(id)}/prepare`, { method: 'POST' });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     setMsg($('#dispense-msg'), data.error || 'Could not mark the medicine prepared', true);
@@ -655,6 +819,64 @@ for (const tab of document.querySelectorAll('.subtab')) {
 $('#waiting-refresh').addEventListener('click', loadWaiting);
 $('#dispense-refresh').addEventListener('click', loadDispense);
 
-loadMedications().catch(() => setMsg($('#load-msg'), 'Could not load the formulary', true));
-refreshWaitingCount();
-refreshDispenseCount();
+// ---- Login / roles ---------------------------------------------------------
+
+function showLogin() {
+  currentRole = '';
+  document.body.classList.remove('role-nurse', 'role-doctor');
+  $('#app-main').hidden = true;
+  $('#user-chip').hidden = true;
+  $('#login-screen').hidden = false;
+}
+
+function enterApp(user) {
+  currentRole = user.role;
+  $('#login-screen').hidden = true;
+  $('#app-main').hidden = false;
+  $('#user-chip').hidden = false;
+  $('#user-name').textContent = `${user.display_name} · ${user.role}`;
+  document.body.classList.toggle('role-nurse', user.role === 'nurse');
+  document.body.classList.toggle('role-doctor', user.role === 'doctor');
+  if (user.role === 'nurse') selectSubtab('history');
+  loadMedications().catch(() => setMsg($('#load-msg'), 'Could not load the formulary', true));
+  refreshWaitingCount();
+  refreshDispenseCount();
+}
+
+$('#login-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  setMsg($('#login-msg'), '');
+  const res = await fetch('/api/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+    body: JSON.stringify({ username: $('#login-user').value.trim(), password: $('#login-pass').value.trim() }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    setMsg($('#login-msg'), data.error || 'Could not sign in', true);
+    return;
+  }
+  $('#login-form').reset();
+  enterApp(data);
+});
+
+$('#logout-btn').addEventListener('click', async () => {
+  try {
+    await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' });
+  } catch { /* ignore */ }
+  location.reload();
+});
+
+async function boot() {
+  try {
+    const res = await fetch('/api/me', { credentials: 'same-origin' });
+    if (res.ok) {
+      enterApp(await res.json());
+      return;
+    }
+  } catch { /* ignore */ }
+  showLogin();
+}
+
+boot();

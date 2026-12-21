@@ -3,6 +3,13 @@
 
 -- Fictional clinic reference data. Safe to re-run: every INSERT is guarded.
 
+INSERT INTO staff (username, password, role, display_name)
+SELECT v.username, v.password, v.role, v.display_name FROM (
+    SELECT 'doctor' AS username, 'doctor' AS password, 'doctor' AS role, 'Dr. Chen' AS display_name UNION ALL
+    SELECT 'nurse', 'nurse', 'nurse', 'Nurse Lee'
+) v
+WHERE NOT EXISTS (SELECT 1 FROM staff s WHERE s.username = v.username);
+
 INSERT INTO medications (id, name, strength, form, default_dose, default_frequency, default_duration)
 SELECT v.id, v.name, v.strength, v.form, v.dose, v.frequency, v.duration FROM (
     SELECT 'M-01' AS id, 'Amlodipine' AS name, '5 mg' AS strength, 'tablet' AS form, '5 mg' AS dose, 'once daily' AS frequency, '90 days' AS duration UNION ALL
@@ -136,3 +143,127 @@ INSERT INTO waiting_list (patient_id, reason, status, arrived_at, called_at)
 SELECT '880719075017', 'Sore throat review', 'in_room',
        datetime('now','localtime','-25 minutes'), datetime('now','localtime','-5 minutes')
 WHERE NOT EXISTS (SELECT 1 FROM waiting_list w WHERE w.patient_id = '880719075017' AND w.status != 'done');
+
+-- Opening stock for the seeded formulary, recorded as an audit entry.
+INSERT INTO inventory_tx (medication_id, medication_name, change, reason, note, actor_username, actor_name, created_at)
+SELECT m.id, m.name, v.qty, 'opening', 'Opening balance', 'seed', 'Seed data',
+       datetime('now','localtime','-60 days')
+FROM (
+    SELECT 'M-01' AS id, 120 AS qty UNION ALL
+    SELECT 'M-02', 200 UNION ALL
+    SELECT 'M-03', 40 UNION ALL
+    SELECT 'M-04', 60 UNION ALL
+    SELECT 'M-05', 150 UNION ALL
+    SELECT 'M-06', 90 UNION ALL
+    SELECT 'M-07', 300 UNION ALL
+    SELECT 'M-08', 80 UNION ALL
+    SELECT 'M-09', 110 UNION ALL
+    SELECT 'M-10', 100 UNION ALL
+    SELECT 'M-11', 70 UNION ALL
+    SELECT 'M-12', 130
+) v
+JOIN medications m ON m.id = v.id
+WHERE NOT EXISTS (SELECT 1 FROM inventory_tx t WHERE t.medication_id = v.id AND t.reason = 'opening');
+
+-- Frequent-visitor patients with long histories, so the chatbot has plenty to
+-- summarize. Two chronic patients with ~30+ monthly reviews each. No allergies.
+INSERT INTO patients (id, name, date_of_birth, sex, phone, allergies)
+SELECT v.id, v.name, v.dob, v.sex, v.phone, v.allergies FROM (
+    SELECT '580520070001' AS id, 'Arun Pillai' AS name, '1958-05-20' AS dob, 'Male' AS sex, '555-0171' AS phone, 'None' AS allergies UNION ALL
+    SELECT '491108070000', 'Grace Tan', '1949-11-08', 'Female', '555-0172', 'None'
+) v
+WHERE NOT EXISTS (SELECT 1 FROM patients p WHERE p.id = v.id);
+
+-- Arun Pillai: 36 roughly monthly visits for diabetes, hypertension, and cholesterol.
+INSERT INTO visits (visit_number, patient_id, chief_complaint, diagnosis, doctor_remark, doctor_name, source, visit_date, created_at)
+WITH RECURSIVE seq(n) AS (
+    SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 36
+)
+SELECT printf('V-FQA-%04d', n), '580520070001',
+    CASE n % 4
+        WHEN 0 THEN 'Routine diabetes and blood pressure review'
+        WHEN 1 THEN 'Follow-up, feeling generally well'
+        WHEN 2 THEN 'Mild morning giddiness'
+        ELSE 'Chronic medication refill'
+    END,
+    CASE n % 3
+        WHEN 0 THEN 'Type 2 diabetes mellitus; essential hypertension'
+        WHEN 1 THEN 'Type 2 diabetes mellitus, stable'
+        ELSE 'Essential hypertension, controlled'
+    END,
+    CASE n % 4
+        WHEN 0 THEN 'HbA1c discussed. Continue metformin, lisinopril, and atorvastatin.'
+        WHEN 1 THEN 'BP 132/84. Readings stable. Continue the current regimen.'
+        WHEN 2 THEN 'Advised hydration and rising slowly. No red flags.'
+        ELSE 'Refilled chronic medicines. Review in one month.'
+    END,
+    'Dr. Chen', 'seed',
+    datetime('now','localtime', '-' || (n * 30) || ' days'),
+    datetime('now','localtime', '-' || (n * 30) || ' days')
+FROM seq
+WHERE NOT EXISTS (SELECT 1 FROM visits x WHERE x.visit_number = printf('V-FQA-%04d', n));
+
+-- Grace Tan: 32 roughly five-weekly visits for hypertension, osteoarthritis, and cholesterol.
+INSERT INTO visits (visit_number, patient_id, chief_complaint, diagnosis, doctor_remark, doctor_name, source, visit_date, created_at)
+WITH RECURSIVE seq(n) AS (
+    SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 32
+)
+SELECT printf('V-FQB-%04d', n), '491108070000',
+    CASE n % 4
+        WHEN 0 THEN 'Blood pressure and joint review'
+        WHEN 1 THEN 'Knee ache after walking'
+        WHEN 2 THEN 'Routine follow-up'
+        ELSE 'Chronic medication refill'
+    END,
+    CASE n % 3
+        WHEN 0 THEN 'Essential hypertension; osteoarthritis of the knee'
+        WHEN 1 THEN 'Essential hypertension, controlled'
+        ELSE 'Osteoarthritis of the knee, stable'
+    END,
+    CASE n % 4
+        WHEN 0 THEN 'BP 138/82. Knees managed with paracetamol. Avoid ibuprofen.'
+        WHEN 1 THEN 'Knee pain mild. Continue paracetamol as needed.'
+        WHEN 2 THEN 'Stable. Continue amlodipine and atorvastatin.'
+        ELSE 'Refilled chronic medicines. Review in five weeks.'
+    END,
+    'Dr. Chen', 'seed',
+    datetime('now','localtime', '-' || (n * 35) || ' days'),
+    datetime('now','localtime', '-' || (n * 35) || ' days')
+FROM seq
+WHERE NOT EXISTS (SELECT 1 FROM visits x WHERE x.visit_number = printf('V-FQB-%04d', n));
+
+-- Core chronic medicines on every frequent-visitor visit (3 per visit).
+INSERT INTO prescriptions (visit_id, patient_id, medication_id, medication_name, dose, frequency, duration, instructions, created_at)
+SELECT vis.id, vis.patient_id, m.id, m.name, m.default_dose, m.default_frequency, m.default_duration, '', vis.created_at
+FROM visits vis
+CROSS JOIN (SELECT 'M-02' AS id UNION ALL SELECT 'M-10' UNION ALL SELECT 'M-09') picks
+JOIN medications m ON m.id = picks.id
+WHERE vis.visit_number LIKE 'V-FQA-%'
+  AND NOT EXISTS (SELECT 1 FROM prescriptions p WHERE p.visit_id = vis.id AND p.medication_id = picks.id);
+
+INSERT INTO prescriptions (visit_id, patient_id, medication_id, medication_name, dose, frequency, duration, instructions, created_at)
+SELECT vis.id, vis.patient_id, m.id, m.name, m.default_dose, m.default_frequency, m.default_duration, '', vis.created_at
+FROM visits vis
+CROSS JOIN (SELECT 'M-01' AS id UNION ALL SELECT 'M-09' UNION ALL SELECT 'M-07') picks
+JOIN medications m ON m.id = picks.id
+WHERE vis.visit_number LIKE 'V-FQB-%'
+  AND NOT EXISTS (SELECT 1 FROM prescriptions p WHERE p.visit_id = vis.id AND p.medication_id = picks.id);
+
+-- A 4th medicine on every other visit, so histories mix 3 and 4 lines.
+INSERT INTO prescriptions (visit_id, patient_id, medication_id, medication_name, dose, frequency, duration, instructions, created_at)
+SELECT vis.id, vis.patient_id, m.id, m.name, m.default_dose, m.default_frequency, m.default_duration, '', vis.created_at
+FROM visits vis
+JOIN medications m ON m.id = CASE CAST(substr(vis.visit_number, 7) AS INTEGER) % 3
+    WHEN 0 THEN 'M-07' WHEN 1 THEN 'M-06' ELSE 'M-05' END
+WHERE vis.visit_number LIKE 'V-FQA-%'
+  AND CAST(substr(vis.visit_number, 7) AS INTEGER) % 2 = 0
+  AND NOT EXISTS (SELECT 1 FROM prescriptions p WHERE p.visit_id = vis.id AND p.medication_id = m.id);
+
+INSERT INTO prescriptions (visit_id, patient_id, medication_id, medication_name, dose, frequency, duration, instructions, created_at)
+SELECT vis.id, vis.patient_id, m.id, m.name, m.default_dose, m.default_frequency, m.default_duration, '', vis.created_at
+FROM visits vis
+JOIN medications m ON m.id = CASE CAST(substr(vis.visit_number, 7) AS INTEGER) % 3
+    WHEN 0 THEN 'M-06' WHEN 1 THEN 'M-05' ELSE 'M-12' END
+WHERE vis.visit_number LIKE 'V-FQB-%'
+  AND CAST(substr(vis.visit_number, 7) AS INTEGER) % 2 = 0
+  AND NOT EXISTS (SELECT 1 FROM prescriptions p WHERE p.visit_id = vis.id AND p.medication_id = m.id);

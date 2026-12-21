@@ -17,7 +17,7 @@ with any other demo.
 2. **Chart MCP server** (`server/mcp-server.js`) — runs **inside the same
    container**. Hermes spawns `server/mcp-stdio.sh`, which execs the MCP server
    over stdio. Tools: `get_patient_chart`, `get_waiting_list`,
-   `search_medications`, `get_dispense_queue`, `list_recent_visits` (`days=0` is today), `get_schema`,
+   `search_medications`, `get_dispense_queue`, `get_inventory`, `list_recent_visits` (`days=0` is today), `get_schema`,
    `run_query` (SELECT-only).
 3. **Hermes gateway** — the agent runtime already listening on port **3001**.
    `./deploy.sh up` registers the `clinic-chart` MCP entry and reloads the gateway.
@@ -25,7 +25,7 @@ with any other demo.
 
 The web server and the MCP server share `clinic.db` inside this container
 (`/app/server/data/clinic.db`). On start it is seeded with 8 fictional patients
-(12-digit Malaysian IDs such as `780412075030`), a 12-item formulary, scripted visits, and a few people
+(12-digit Malaysian IDs such as `780412075030`), a 12-item formulary with opening stock, scripted visits, and a few people
 already waiting. Every `up` recreates the container, so the database is
 **ephemeral**.
 
@@ -48,16 +48,31 @@ flowchart LR
   gw --> bridge -->|"runtime exec -i"| mcp
 ```
 
+## Sign in
+
+The demo opens on a login screen. Two seeded accounts:
+
+| Username | Password | Role | Can do |
+|---|---|---|---|
+| `doctor` | `doctor` | Doctor (Dr. Chen) | Everything, including New visit, prescriptions, and the chatbot. |
+| `nurse` | `nurse` | Nurse (Nurse Lee) | Waiting list, register, prepare medicine, and reading a chart. No New visit, no prescriptions, no chatbot. |
+
+Roles are enforced on the API, not only in the UI: `POST /api/visits` and
+`POST /api/chat` return 403 for a nurse, and every other `/api/*` call needs a
+session. Sessions are in memory, so a restart signs everyone out. Passwords are
+stored in plain text because this is a local demo.
+
 ## Screens
 
 | Tab | Who uses it | What it does |
 |---|---|---|
-| Patients | Doctor | Load a chart by patient ID. History and New visit are sub-tabs. New visit is full width, and Save visit stays pinned while medicines are added. |
+| Patients | Doctor and nurse | Load a chart by patient ID. History and New visit are sub-tabs. New visit (doctor only) is full width, and Save visit stays pinned while medicines are added. A nurse sees History only. |
 | Waiting list | Nurse | Add an arrival by patient ID and a reason. Call in, or mark done. Saving a visit also marks that ID done. |
 | Prepare medicine | Nurse | Medicines from visits the doctor just saved. Mark each line prepared. Allergies are on the row. |
+| Inventory | Doctor and nurse | Stock on hand per medicine, plus forms to receive or adjust stock and to add a new medicine. Every change is written to an audit ledger with the signed-in user's name. |
 | Register | Nurse | Create a patient. The new ID is a Malaysian IC whose first 6 digits are the date of birth (YYMMDD). This does not put them in the queue. |
 
-The chatbot stays in the right-hand column on every tab. With a chart open, follow-up questions stay on that patient ID.
+The chatbot stays in the right-hand column for a doctor. With a chart open, follow-up questions stay on that patient ID. A nurse does not see the chatbot.
 
 ## Run it
 
@@ -69,7 +84,7 @@ cd 07-demo-clinic
 ./deploy.sh up
 ```
 
-Then open http://127.0.0.1:3002. Load `780412075030` (or type `780412` and pick Mei Lin) and ask "summarize this patient's illnesses and prescriptions", or ask "who is waiting?". Call in on the waiting list opens that chart.
+Then open http://127.0.0.1:3002 and sign in as `doctor` / `doctor` (or `nurse` / `nurse`). Load `780412075030` (or type `780412` and pick Mei Lin) and ask "summarize this patient's illnesses and prescriptions", or ask "who is waiting?". Call in on the waiting list opens that chart.
 
 ### deploy.sh commands
 

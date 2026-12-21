@@ -34,6 +34,11 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: {}, required: [] },
   },
   {
+    name: 'get_inventory',
+    description: 'Medicine stock on hand for every formulary item. Use this for how much of a medicine is in stock.',
+    inputSchema: { type: 'object', properties: {}, required: [] },
+  },
+  {
     name: 'search_medications',
     description: 'Search the clinic formulary by name, strength, or form',
     inputSchema: {
@@ -80,6 +85,8 @@ function handleTool(name, args) {
       return { waiting_count: db.waitingCount(), rows: db.listWaiting() };
     case 'get_dispense_queue':
       return { pending_count: db.pendingDispenseCount(), rows: db.listDispense() };
+    case 'get_inventory':
+      return { rows: db.listInventory() };
     case 'search_medications':
       return db.searchMedications(args);
     case 'list_recent_visits':

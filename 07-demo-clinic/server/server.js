@@ -32,11 +32,93 @@ function cleanPatientId(value) {
   return /^\d{12}$/.test(id) ? id : '';
 }
 
+// ---- Auth (demo-simple) ----------------------------------------------------
+const SESSION_COOKIE = 'clinic_session';
+// Open to everyone. Everything else under /api needs a session.
+const OPEN_PATHS = new Set(['/api/health', '/api/login', '/api/logout']);
+
+function parseCookies(req) {
+  const out = {};
+  for (const part of (req.headers.cookie || '').split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    out[part.slice(0, idx).trim()] = decodeURIComponent(part.slice(idx + 1).trim());
+  }
+  return out;
+}
+
+function currentUser(req) {
+  const token = parseCookies(req)[SESSION_COOKIE];
+  return token ? db.getSession(token) : null;
+}
+
+// Writes that only a doctor may perform.
+function isDoctorOnly(req) {
+  return req.method === 'POST' && (req.path === '/api/visits' || req.path === '/api/chat');
+}
+
+app.use((req, res, next) => {
+  if (!req.path.startsWith('/api/') || OPEN_PATHS.has(req.path)) return next();
+  const user = currentUser(req);
+  if (!user) return res.status(401).json({ error: 'Sign in to continue' });
+  req.user = user;
+  if (user.role !== 'doctor' && isDoctorOnly(req)) {
+    return res.status(403).json({ error: 'Only a doctor can do this. Sign in as a doctor.' });
+  }
+  next();
+});
+
+app.post('/api/login', (req, res) => {
+  const { username, password } = req.body || {};
+  const user = db.authenticate(username, password);
+  if (!user) return res.status(401).json({ error: 'Wrong username or password' });
+  const token = db.createSession(user);
+  res.setHeader('Set-Cookie', `${SESSION_COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=86400`);
+  res.json({ role: user.role, display_name: user.display_name });
+});
+
+app.post('/api/logout', (req, res) => {
+  const token = parseCookies(req)[SESSION_COOKIE];
+  if (token) db.destroySession(token);
+  res.setHeader('Set-Cookie', `${SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
+  res.json({ ok: true });
+});
+
+app.get('/api/me', (req, res) => {
+  res.json({ username: req.user.username, role: req.user.role, display_name: req.user.display_name });
+});
+
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', db: path.basename(db.DB_PATH), timestamp: new Date().toISOString() });
 });
 
 app.get('/api/medications', (req, res) => res.json(db.listMedications()));
+
+// Add a new medicine to the formulary. Any signed-in user; recorded with them.
+app.post('/api/medications', (req, res) => {
+  try {
+    res.status(201).json(db.addMedication(req.body || {}, { username: req.user.username, name: req.user.display_name }));
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+app.get('/api/inventory', (req, res) => {
+  res.json({ rows: db.listInventory() });
+});
+
+app.get('/api/inventory/ledger', (req, res) => {
+  res.json({ rows: db.listInventoryLedger(req.query.limit) });
+});
+
+// Receive or adjust stock. Any signed-in user; recorded with them for audit.
+app.post('/api/inventory', (req, res) => {
+  try {
+    res.status(201).json(db.addInventory(req.body || {}, { username: req.user.username, name: req.user.display_name }));
+  } catch (err) {
+    sendError(res, err);
+  }
+});
 
 app.get('/api/patients', (req, res) => {
   res.json(db.searchPatients(req.query.q));
@@ -76,6 +158,14 @@ app.post('/api/waiting/:patientId/status', (req, res) => {
   }
 });
 
+app.delete('/api/waiting/:patientId', (req, res) => {
+  try {
+    res.json(db.removeWaiting(req.params.patientId));
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
 app.get('/api/dispense', (req, res) => {
   res.json({ pending_count: db.pendingDispenseCount(), rows: db.listDispense() });
 });
@@ -90,7 +180,7 @@ app.post('/api/dispense/:id/prepare', (req, res) => {
 
 app.post('/api/visits', (req, res) => {
   try {
-    res.status(201).json(db.createVisit(req.body || {}));
+    res.status(201).json(db.createVisit({ ...(req.body || {}), doctor_name: req.user.display_name }));
   } catch (err) {
     sendError(res, err);
   }
@@ -103,12 +193,17 @@ function systemPrompt(patientId) {
     : 'No chart is open. Use the patient ID the doctor names. Do not assume a patient.';
   return (
     'You are the chart assistant for Northline Clinic. You have tools to read a patient chart, ' +
-    "today's waiting list, the medicine-preparation queue, recent visits, and the medication formulary. Be concise. " +
+    "today's waiting list, the medicine-preparation queue, medicine stock on hand, recent visits, and the medication formulary. Be concise. " +
     `Today's date is ${today}. ${openChart} ` +
     'Do not invent diagnoses, medications, or doses that are not in the chart or formulary. ' +
     'If the chart has no record, say so. Do not recommend new treatment. ' +
+    'When you summarize a patient, synthesize the clinically meaningful picture rather than replaying every visit: ' +
+    'group the ongoing and recurring conditions, state the current medicines and how the history has trended, ' +
+    'and highlight the key cautions such as allergies, medicines to avoid, and anything due for review. ' +
+    'Base every point on the chart and keep it concise. ' +
     'For who is waiting or who is next, call get_waiting_list. ' +
     'For medicines still to prepare, call get_dispense_queue. ' +
+    'For medicine stock on hand, call get_inventory. ' +
     'For who was seen today, call list_recent_visits with days=0.'
   );
 }

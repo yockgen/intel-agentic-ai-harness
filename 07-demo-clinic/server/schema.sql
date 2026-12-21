@@ -8,6 +8,14 @@
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
 
+-- Demo login accounts. Plain-text passwords on purpose: this is a local demo.
+CREATE TABLE IF NOT EXISTS staff (
+    username     TEXT PRIMARY KEY,
+    password     TEXT NOT NULL,
+    role         TEXT NOT NULL CHECK (role IN ('doctor', 'nurse')),
+    display_name TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS patients (
     id            TEXT PRIMARY KEY,
     name          TEXT NOT NULL,
@@ -56,6 +64,20 @@ CREATE TABLE IF NOT EXISTS prescriptions (
     created_at       TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
 
+-- Medicine inventory ledger. On-hand = SUM(change) per medication. Every row
+-- records who made the change and when, so the stock history is auditable.
+CREATE TABLE IF NOT EXISTS inventory_tx (
+    id              TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+    medication_id   TEXT NOT NULL REFERENCES medications(id),
+    medication_name TEXT NOT NULL,
+    change          INTEGER NOT NULL,
+    reason          TEXT NOT NULL CHECK (reason IN ('opening', 'receive', 'adjust', 'new_medicine')),
+    note            TEXT NOT NULL DEFAULT '',
+    actor_username  TEXT NOT NULL,
+    actor_name      TEXT NOT NULL,
+    created_at      TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+
 CREATE TABLE IF NOT EXISTS waiting_list (
     id          TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
     patient_id  TEXT NOT NULL REFERENCES patients(id),
@@ -70,6 +92,7 @@ CREATE TABLE IF NOT EXISTS waiting_list (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_waiting_open
     ON waiting_list(patient_id) WHERE status != 'done';
 
+CREATE INDEX IF NOT EXISTS idx_inventory_med ON inventory_tx(medication_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_visits_patient ON visits(patient_id, visit_date);
 CREATE INDEX IF NOT EXISTS idx_rx_visit ON prescriptions(visit_id);
 CREATE INDEX IF NOT EXISTS idx_waiting_status ON waiting_list(status, arrived_at);

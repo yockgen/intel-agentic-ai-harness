@@ -5,6 +5,7 @@
 // server against the same file, so the chatbot reads the charts the screens write.
 
 const Database = require('better-sqlite3');
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
@@ -69,6 +70,32 @@ function nowLocal() {
   return open().prepare("SELECT datetime('now','localtime') AS t").get().t;
 }
 
+// ---- Auth (demo-simple) ----------------------------------------------------
+// Opaque session tokens live in memory, so a restart signs everyone out.
+const sessions = new Map();
+
+function authenticate(username, password) {
+  // Trim stray whitespace so an accidental trailing space does not reject a login.
+  const row = open()
+    .prepare('SELECT username, role, display_name FROM staff WHERE username = ? AND password = ?')
+    .get(String(username || '').trim(), String(password || '').trim());
+  return row || null;
+}
+
+function createSession(user) {
+  const token = crypto.randomBytes(24).toString('hex');
+  sessions.set(token, { username: user.username, role: user.role, display_name: user.display_name });
+  return token;
+}
+
+function getSession(token) {
+  return sessions.get(String(token || '')) || null;
+}
+
+function destroySession(token) {
+  sessions.delete(String(token || ''));
+}
+
 function listMedications() {
   return open().prepare(`
     SELECT id, name, strength, form, default_dose, default_frequency, default_duration
@@ -84,6 +111,125 @@ function searchMedications({ query } = {}) {
     FROM medications
     WHERE name LIKE ? OR strength LIKE ? OR form LIKE ?
     ORDER BY name`).all(like, like, like);
+}
+
+// ---- Inventory -------------------------------------------------------------
+// On-hand is the running sum of the ledger, so the audit trail is the source
+// of truth. Every write records the signed-in actor.
+
+function inventoryOnHand(database, medicationId) {
+  return database
+    .prepare('SELECT COALESCE(SUM(change), 0) AS n FROM inventory_tx WHERE medication_id = ?')
+    .get(medicationId).n;
+}
+
+function nextMedicationId(database) {
+  const rows = database.prepare("SELECT id FROM medications WHERE id LIKE 'M-%'").all();
+  let max = 0;
+  for (const row of rows) {
+    const n = Number.parseInt(row.id.slice(2), 10);
+    if (Number.isFinite(n) && n > max) max = n;
+  }
+  return `M-${String(max + 1).padStart(2, '0')}`;
+}
+
+function insertInventoryTx(database, { medication_id, medication_name, change, reason, note, actor }) {
+  database
+    .prepare(`
+      INSERT INTO inventory_tx
+        (medication_id, medication_name, change, reason, note, actor_username, actor_name, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run(
+      medication_id, medication_name, change, reason, String(note || ''),
+      String(actor && actor.username ? actor.username : 'unknown'),
+      String(actor && actor.name ? actor.name : 'unknown'),
+      nowLocal()
+    );
+}
+
+function listInventory() {
+  return open().prepare(`
+    SELECT m.id, m.name, m.strength, m.form,
+           COALESCE(SUM(t.change), 0) AS on_hand,
+           MAX(t.created_at) AS last_tx
+    FROM medications m
+    LEFT JOIN inventory_tx t ON t.medication_id = m.id
+    GROUP BY m.id, m.name, m.strength, m.form
+    ORDER BY m.name`).all();
+}
+
+function listInventoryLedger(limit = 50) {
+  const n = Math.min(Math.max(Number.parseInt(limit, 10) || 50, 1), 200);
+  return open().prepare(`
+    SELECT id, medication_id, medication_name, change, reason, note,
+           actor_username, actor_name, created_at
+    FROM inventory_tx
+    ORDER BY created_at DESC, rowid DESC
+    LIMIT ?`).all(n);
+}
+
+function addMedication(body = {}, actor = {}) {
+  const name = String(body.name || '').trim();
+  const strength = String(body.strength || '').trim();
+  const form = String(body.form || '').trim();
+  if (!name) throw new Error('medicine name is required');
+  if (!strength) throw new Error('strength is required');
+  if (!form) throw new Error('form is required');
+  if (name.length > 80 || strength.length > 40 || form.length > 40) {
+    throw new Error('text is too long');
+  }
+  const dose = String(body.default_dose || '').trim() || strength;
+  const frequency = String(body.default_frequency || '').trim() || 'once daily';
+  const duration = String(body.default_duration || '').trim() || '7 days';
+  const qty = Number.parseInt(body.quantity, 10);
+  const opening = Number.isFinite(qty) && qty > 0 ? qty : 0;
+
+  const database = open();
+  const dup = database
+    .prepare('SELECT id FROM medications WHERE lower(name) = lower(?) AND lower(strength) = lower(?)')
+    .get(name, strength);
+  if (dup) throw new Error('That medicine and strength is already in the formulary');
+
+  const id = nextMedicationId(database);
+  const run = database.transaction(() => {
+    database
+      .prepare(`
+        INSERT INTO medications
+          (id, name, strength, form, default_dose, default_frequency, default_duration)
+        VALUES (?, ?, ?, ?, ?, ?, ?)`)
+      .run(id, name, strength, form, dose, frequency, duration);
+    if (opening > 0) {
+      insertInventoryTx(database, {
+        medication_id: id, medication_name: name, change: opening,
+        reason: 'new_medicine', note: 'Opening stock', actor,
+      });
+    }
+  });
+  run();
+  return { id, name, strength, form, on_hand: opening };
+}
+
+function addInventory(body = {}, actor = {}) {
+  const medId = String(body.medication_id || '').trim();
+  const change = Number.parseInt(body.change, 10);
+  const reason = String(body.reason || 'receive').trim();
+  const note = String(body.note || '').trim();
+  if (!['receive', 'adjust'].includes(reason)) throw new Error('reason must be receive or adjust');
+  if (!Number.isFinite(change) || change === 0) {
+    throw new Error('quantity change must be a nonzero whole number');
+  }
+  if (note.length > 200) throw new Error('note is too long');
+
+  const database = open();
+  const med = database.prepare('SELECT id, name FROM medications WHERE id = ?').get(medId);
+  if (!med) throw new Error('Unknown medication');
+  const current = inventoryOnHand(database, med.id);
+  if (current + change < 0) throw new Error('That adjustment would take stock below zero');
+
+  insertInventoryTx(database, {
+    medication_id: med.id, medication_name: med.name, change, reason, note, actor,
+  });
+  return { medication_id: med.id, on_hand: current + change };
 }
 
 function getPatient(id) {
@@ -166,12 +312,13 @@ function registerPatient(body = {}) {
 }
 
 function listWaiting() {
+  // Only the active queue: waiting or in a room. A patient drops off once done.
   return open().prepare(`
     SELECT w.patient_id, p.name AS patient_name, w.reason, w.status,
            w.arrived_at, w.called_at, w.done_at
     FROM waiting_list w
     JOIN patients p ON p.id = w.patient_id
-    WHERE w.status != 'done' OR date(w.arrived_at) = date('now','localtime')
+    WHERE w.status != 'done'
     ORDER BY CASE w.status WHEN 'waiting' THEN 0 WHEN 'in_room' THEN 1 ELSE 2 END,
              w.arrived_at`).all();
 }
@@ -226,6 +373,18 @@ function setWaitingStatus(patientId, status) {
   return listWaiting().find((item) => item.patient_id === pid) || { patient_id: pid, status: next };
 }
 
+// Delete the open queue row for a patient, for an entry keyed in by mistake.
+function removeWaiting(patientId) {
+  const pid = normalizeId(patientId);
+  const database = open();
+  const row = database.prepare(
+    "SELECT id FROM waiting_list WHERE patient_id = ? AND status != 'done'"
+  ).get(pid);
+  if (!row) throw new Error('No open waiting-list row for that patient ID.');
+  database.prepare('DELETE FROM waiting_list WHERE id = ?').run(row.id);
+  return { removed: true, patient_id: pid };
+}
+
 function createVisit(body = {}) {
   const pid = normalizeId(body.patient_id);
   const complaint = String(body.chief_complaint || '').trim();
@@ -236,6 +395,7 @@ function createVisit(body = {}) {
   if (complaint.length > 500 || diagnosis.length > 500 || remark.length > 2000) {
     throw new Error('text is too long');
   }
+  const doctorName = String(body.doctor_name || '').trim() || DOCTOR_NAME;
   const linesIn = Array.isArray(body.prescriptions) ? body.prescriptions : [];
   if (linesIn.length > 20) throw new Error('too many prescriptions');
 
@@ -259,7 +419,7 @@ function createVisit(body = {}) {
     WHERE patient_id = ? AND status != 'done'`);
 
   const run = database.transaction(() => {
-    const info = insertVisit.run(number, pid, complaint, diagnosis, remark, DOCTOR_NAME, stamp, stamp);
+    const info = insertVisit.run(number, pid, complaint, diagnosis, remark, doctorName, stamp, stamp);
     const visit = database.prepare('SELECT id FROM visits WHERE rowid = ?').get(info.lastInsertRowid);
     for (const line of linesIn) {
       const med = medStmt.get(String(line.medication_id || '').trim());
@@ -348,8 +508,16 @@ function runSelect(sql) {
 module.exports = {
   DB_PATH,
   open,
+  authenticate,
+  createSession,
+  getSession,
+  destroySession,
   listMedications,
   searchMedications,
+  listInventory,
+  listInventoryLedger,
+  addMedication,
+  addInventory,
   getPatient,
   getPatientChart,
   searchPatients,
@@ -358,6 +526,7 @@ module.exports = {
   waitingCount,
   addWaiting,
   setWaitingStatus,
+  removeWaiting,
   createVisit,
   listDispense,
   pendingDispenseCount,

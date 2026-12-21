@@ -8,21 +8,42 @@
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
+  <div id="login-screen" class="login-screen">
+    <form id="login-form" class="login-card">
+      <h1>Northline <span>Clinic</span></h1>
+      <p class="disclaimer">Demo chart with fictional patients. Not for real care.</p>
+      <label for="login-user">Username</label>
+      <input id="login-user" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required />
+      <label for="login-pass">Password</label>
+      <input id="login-pass" type="password" autocomplete="current-password" required />
+      <button type="submit" class="save">Sign in</button>
+      <p id="login-msg" class="form-msg"></p>
+      <p class="muted login-hint">Demo accounts: doctor / doctor, nurse / nurse.</p>
+    </form>
+  </div>
+
   <header>
     <div>
       <h1>Northline <span>Clinic</span></h1>
       <p class="disclaimer">Demo chart with fictional patients. Not for real care.</p>
     </div>
-    <div id="waiting-count" class="waiting-count" title="People still waiting or in a room">waiting: —</div>
+    <div class="header-right">
+      <div id="waiting-count" class="waiting-count" title="People still waiting or in a room">waiting: —</div>
+      <div id="user-chip" class="user-chip" hidden>
+        <span id="user-name"></span>
+        <button id="logout-btn" class="ghost-btn" type="button">Sign out</button>
+      </div>
+    </div>
   </header>
 
-  <main>
+  <main id="app-main" hidden>
     <div class="workspace">
       <nav class="tabs" role="tablist">
         <button class="tab active" data-tab="patients" role="tab" aria-selected="true">Patients</button>
         <button class="tab" data-tab="waiting" role="tab" aria-selected="false">Waiting list</button>
         <button class="tab" id="dispense-tab" data-tab="dispense" role="tab" aria-selected="false">Prepare medicine</button>
         <button class="tab" data-tab="register" role="tab" aria-selected="false">Register</button>
+        <button class="tab tab-right" data-tab="inventory" role="tab" aria-selected="false">Inventory</button>
       </nav>
 
       <div class="tab-panel active" id="panel-patients" role="tabpanel">
@@ -82,7 +103,10 @@
           </div>
           <form id="waiting-form" class="id-bar">
             <label for="wait-id">Patient ID</label>
-            <input id="wait-id" type="text" autocomplete="off" placeholder="780412075030" spellcheck="false" inputmode="numeric" maxlength="14" required />
+            <div class="suggest-wrap">
+              <input id="wait-id" type="text" autocomplete="off" placeholder="780412075030" spellcheck="false" inputmode="numeric" maxlength="14" required />
+              <ul id="wait-suggest" class="suggest" hidden></ul>
+            </div>
             <label for="wait-reason">Reason</label>
             <input id="wait-reason" type="text" placeholder="Why they came in" required />
             <button type="submit">Add</button>
@@ -118,6 +142,61 @@
         </section>
       </div>
 
+      <div class="tab-panel" id="panel-inventory" role="tabpanel" hidden>
+        <section class="panel">
+          <div class="history-head">
+            <h2>Medicine inventory</h2>
+            <button id="inventory-refresh" class="ghost-btn" type="button">Refresh</button>
+          </div>
+          <p class="muted">Receive or adjust stock, or add a new medicine. Every change is recorded with your name for audit.</p>
+          <div class="inv-forms">
+            <form id="stock-form" class="inv-form">
+              <h3>Receive or adjust stock</h3>
+              <label for="stock-med">Medicine</label>
+              <select id="stock-med"></select>
+              <div class="rx-fields">
+                <input id="stock-qty" type="number" step="1" placeholder="Quantity (+/-)" required />
+                <select id="stock-reason">
+                  <option value="receive">Receive</option>
+                  <option value="adjust">Adjust</option>
+                </select>
+                <input id="stock-note" type="text" placeholder="Note (optional)" maxlength="200" />
+              </div>
+              <button type="submit" class="save">Record stock</button>
+              <p id="stock-msg" class="form-msg"></p>
+            </form>
+            <form id="medicine-form" class="inv-form">
+              <h3>Add a new medicine</h3>
+              <label for="med-name">Name</label>
+              <input id="med-name" type="text" maxlength="80" required />
+              <div class="rx-fields">
+                <input id="med-strength" type="text" placeholder="Strength e.g. 500 mg" maxlength="40" required />
+                <input id="med-form" type="text" placeholder="Form e.g. tablet" maxlength="40" required />
+                <input id="med-qty" type="number" step="1" min="0" placeholder="Opening qty" />
+              </div>
+              <button type="submit" class="save">Add medicine</button>
+              <p id="medicine-msg" class="form-msg"></p>
+            </form>
+          </div>
+          <div class="history-scroll inv-tables">
+            <h3>Stock on hand</h3>
+            <table class="history-table">
+              <thead>
+                <tr><th>Medicine</th><th>Strength</th><th>Form</th><th>On hand</th></tr>
+              </thead>
+              <tbody id="inventory-body"><tr><td colspan="4" class="muted">Loading…</td></tr></tbody>
+            </table>
+            <h3>Recent transactions (audit)</h3>
+            <table class="history-table">
+              <thead>
+                <tr><th>Time</th><th>Medicine</th><th>Change</th><th>Reason</th><th>Note</th><th>By</th></tr>
+              </thead>
+              <tbody id="ledger-body"><tr><td colspan="6" class="muted">Loading…</td></tr></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
       <div class="tab-panel" id="panel-register" role="tabpanel" hidden>
         <section class="panel register-panel">
           <h2>Register a patient</h2>
@@ -148,7 +227,7 @@
     <section class="chat">
       <h2>Ask the agent</h2>
       <div id="chat-log" class="chat-log">
-        <div class="msg assistant">Ask about the open chart, or who is waiting. After you load an ID, try "summarize this patient's illnesses and prescriptions".</div>
+        <div class="msg assistant">Ask about the open chart, or who is waiting. After you load an ID, use Summarize this patient for a clinical overview with the key cautions.</div>
       </div>
       <button id="chat-summary" class="chat-shortcut" type="button">Summarize this patient</button>
       <form id="chat-form" class="chat-form">

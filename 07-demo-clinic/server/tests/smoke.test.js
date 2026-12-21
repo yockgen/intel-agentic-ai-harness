@@ -34,6 +34,13 @@ test('db seeds patients, scripted visits, and a waiting list', () => {
   assert.ok(chart.visits.every((visit) => visit.prescriptions.length >= 3), 'expected 3 or more medicines on a visit');
   const nora = db.getPatientChart('550302075036');
   assert.ok(nora.visits.some((visit) => visit.prescriptions.length >= 4));
+
+  // Frequent-visitor patients have long histories for the chatbot to summarize.
+  const arun = db.getPatientChart('580520070001');
+  assert.ok(arun.visits.length >= 36, 'expected a long history');
+  assert.ok(arun.visits.every((visit) => visit.prescriptions.length >= 3));
+  const grace = db.getPatientChart('491108070000');
+  assert.ok(grace.visits.length >= 32, 'expected a long history');
   const waiting = db.listWaiting().filter((row) => row.status !== 'done');
   assert.ok(waiting.length >= 3, 'expected seeded people still waiting');
   assert.equal(db.waitingCount(), waiting.length);
@@ -67,6 +74,13 @@ test('waiting list rejects an unknown ID and a duplicate, then advances status',
   assert.equal(row.status, 'waiting');
   assert.equal(db.setWaitingStatus('850621075042', 'in_room').status, 'in_room');
   assert.equal(db.setWaitingStatus('850621075042', 'done').status, 'done');
+
+  // A mistaken entry can be removed, which frees the patient to be re-added.
+  const again = db.addWaiting({ patient_id: '850621075042', reason: 'Wrong entry' });
+  assert.equal(again.status, 'waiting');
+  assert.equal(db.removeWaiting('850621075042').removed, true);
+  assert.equal(db.listWaiting().some((row) => row.patient_id === '850621075042'), false);
+  assert.throws(() => db.removeWaiting('850621075042'), /No open waiting-list row/);
 });
 
 test('saving a visit stores the remark and closes the open queue row', () => {
@@ -93,6 +107,36 @@ test('saving a visit stores the remark and closes the open queue row', () => {
   assert.equal(db.pendingDispenseCount(), 0);
 });
 
+test('inventory records stock changes with the actor and blocks going below zero', () => {
+  const inv = db.listInventory();
+  assert.equal(inv.length, 12, 'seeded formulary has 12 medicines');
+  const amox = inv.find((row) => row.id === 'M-08');
+  assert.equal(amox.on_hand, 80, 'opening balance from the seed');
+
+  const actor = { username: 'nurse', name: 'Nurse Lee' };
+  const received = db.addInventory({ medication_id: 'M-08', change: 50, reason: 'receive', note: 'delivery' }, actor);
+  assert.equal(received.on_hand, 130);
+
+  // A transaction cannot drive stock negative.
+  assert.throws(() => db.addInventory({ medication_id: 'M-08', change: -1000, reason: 'adjust' }, actor), /below zero/);
+  // Zero and non-numeric changes are rejected.
+  assert.throws(() => db.addInventory({ medication_id: 'M-08', change: 0, reason: 'receive' }, actor), /nonzero/);
+
+  // A new medicine with opening stock, allocated the next M-NN id.
+  const created = db.addMedication({ name: 'Azithromycin', strength: '250 mg', form: 'tablet', quantity: 30 }, { username: 'doctor', name: 'Dr. Chen' });
+  assert.equal(created.id, 'M-13');
+  assert.equal(created.on_hand, 30);
+  assert.throws(() => db.addMedication({ name: 'Azithromycin', strength: '250 mg', form: 'tablet' }, actor), /already in the formulary/);
+
+  // The ledger is the audit trail: newest first, with who did it.
+  const ledger = db.listInventoryLedger(5);
+  assert.equal(ledger[0].medication_id, 'M-13');
+  assert.equal(ledger[0].actor_name, 'Dr. Chen');
+  const delivery = ledger.find((row) => row.note === 'delivery');
+  assert.equal(delivery.actor_name, 'Nurse Lee');
+  assert.equal(delivery.change, 50);
+});
+
 test('run_query rejects non-SELECT statements', () => {
   assert.ok(db.runSelect('DELETE FROM patients').error);
   assert.ok(Array.isArray(db.runSelect('SELECT COUNT(*) AS n FROM patients').rows));
@@ -102,6 +146,7 @@ test('mcp exposes the chart tools', () => {
   const names = TOOLS.map((tool) => tool.name).sort();
   assert.deepEqual(names, [
     'get_dispense_queue',
+    'get_inventory',
     'get_patient_chart',
     'get_schema',
     'get_waiting_list',
@@ -125,6 +170,63 @@ test('GET /api/health returns 200', async () => {
     const body = await res.json();
     assert.equal(body.status, 'ok');
     assert.equal(body.db, path.basename(TMP_DB));
+  } finally {
+    server.close();
+  }
+});
+
+test('login gates writes by role', async () => {
+  const app = require('../server');
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+  const base = () => `http://127.0.0.1:${server.address().port}`;
+  const post = (path, body, cookie) =>
+    fetch(`${base()}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}) },
+      body: JSON.stringify(body),
+    });
+  const sessionCookie = (res) => res.headers.get('set-cookie').split(';')[0];
+
+  try {
+    // Unauthenticated reads are refused.
+    assert.equal((await fetch(`${base()}/api/patients?q=7804`)).status, 401);
+
+    // Nurse signs in and can read, but cannot write a visit or chat.
+    let res = await post('/api/login', { username: 'nurse', password: 'nurse' });
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).role, 'nurse');
+    const nurse = sessionCookie(res);
+
+    res = await fetch(`${base()}/api/patients?q=7804`, { headers: { Cookie: nurse } });
+    assert.equal(res.status, 200);
+
+    res = await post('/api/visits', { patient_id: '780412075030', chief_complaint: 'Cough', diagnosis: 'URTI' }, nurse);
+    assert.equal(res.status, 403);
+
+    res = await post('/api/chat', { message: 'hi' }, nurse);
+    assert.equal(res.status, 403);
+
+    // A nurse may manage inventory, and it is recorded under the nurse.
+    res = await post('/api/inventory', { medication_id: 'M-01', change: 10, reason: 'receive' }, nurse);
+    assert.equal(res.status, 201);
+
+    // Wrong password is rejected.
+    assert.equal((await post('/api/login', { username: 'doctor', password: 'nope' })).status, 401);
+
+    // Stray whitespace around the credentials is trimmed, not rejected.
+    assert.equal((await post('/api/login', { username: ' doctor ', password: 'doctor  ' })).status, 200);
+
+    // Doctor signs in and the visit is stored under the doctor's name.
+    res = await post('/api/login', { username: 'doctor', password: 'doctor' });
+    assert.equal((await res.json()).display_name, 'Dr. Chen');
+    const doctor = sessionCookie(res);
+
+    res = await post('/api/visits', { patient_id: '780412075030', chief_complaint: 'Cough', diagnosis: 'URTI' }, doctor);
+    assert.equal(res.status, 201);
+    const visit = await res.json();
+    assert.ok(visit.visit_number);
+    assert.ok(visit.chart.visits.some((v) => v.doctor_name === 'Dr. Chen'));
   } finally {
     server.close();
   }
