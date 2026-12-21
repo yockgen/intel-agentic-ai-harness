@@ -77,6 +77,7 @@ the orchestrators legitimately source paths computed at run time.
 ├── 02-local-inferencing/             vLLM / OVMS deploy scripts
 ├── 03-benchmarking/                  bench harness, fixtures, requirements.txt
 ├── 06-demo-retailer/                 EdgeMart demo (single container: Express + SQLite, sales MCP)
+├── 07-demo-clinic/                   Clinic demo (own container, port 3002, SQLite, chart MCP)
 └── logs/                             install.sh / benchmark.sh run logs
 
 /etc/intel/agentic-ai-sdv/

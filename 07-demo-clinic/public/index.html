@@ -1,0 +1,138 @@
+<!doctype html>
+<!-- Copyright (C) 2026 Intel Corporation / SPDX-License-Identifier: MIT -->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Northline Clinic</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Northline <span>Clinic</span></h1>
+      <p class="disclaimer">Demo chart with fictional patients. Not for real care.</p>
+    </div>
+    <div id="waiting-count" class="waiting-count" title="People still waiting or in a room">waiting: —</div>
+  </header>
+
+  <main>
+    <div class="workspace">
+      <nav class="tabs" role="tablist">
+        <button class="tab active" data-tab="patients" role="tab" aria-selected="true">Patients</button>
+        <button class="tab" data-tab="waiting" role="tab" aria-selected="false">Waiting list</button>
+        <button class="tab" data-tab="register" role="tab" aria-selected="false">Register</button>
+      </nav>
+
+      <div class="tab-panel active" id="panel-patients" role="tabpanel">
+        <section class="panel">
+          <form id="load-form" class="id-bar">
+            <label for="patient-id">Patient ID</label>
+            <div class="suggest-wrap">
+              <input id="patient-id" type="text" autocomplete="off" placeholder="780412075030" spellcheck="false" inputmode="numeric" maxlength="14" />
+              <ul id="patient-suggest" class="suggest" hidden></ul>
+            </div>
+            <button type="submit">Load</button>
+            <span class="hint">Malaysian ID. The first 6 digits are the date of birth, YYMMDD. Try 780412.</span>
+          </form>
+          <p id="load-msg" class="form-msg"></p>
+
+          <div id="chart" hidden>
+            <div id="identity" class="identity"></div>
+            <div class="chart-grid">
+              <div class="history-col">
+                <h2>History</h2>
+                <div id="visit-list" class="visit-list"></div>
+              </div>
+              <form id="visit-form" class="visit-form">
+                <h2>New visit</h2>
+                <label for="complaint">Chief complaint</label>
+                <textarea id="complaint" rows="2" required></textarea>
+                <label for="diagnosis">Diagnosis</label>
+                <input id="diagnosis" type="text" required />
+                <label for="remark">Doctor's remark</label>
+                <textarea id="remark" rows="3"></textarea>
+                <label for="medication">Prescription</label>
+                <select id="medication"></select>
+                <div class="rx-fields">
+                  <input id="dose" type="text" placeholder="Dose" />
+                  <input id="frequency" type="text" placeholder="Frequency" />
+                  <input id="duration" type="text" placeholder="Duration" />
+                </div>
+                <button id="add-rx" type="button" class="ghost-btn">Add to slip</button>
+                <ul id="slip" class="slip"></ul>
+                <button type="submit" class="save">Save visit</button>
+                <p id="visit-msg" class="form-msg"></p>
+              </form>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div class="tab-panel" id="panel-waiting" role="tabpanel" hidden>
+        <section class="panel">
+          <div class="history-head">
+            <h2>Waiting list</h2>
+            <button id="waiting-refresh" class="ghost-btn" type="button">Refresh</button>
+          </div>
+          <form id="waiting-form" class="id-bar">
+            <label for="wait-id">Patient ID</label>
+            <input id="wait-id" type="text" autocomplete="off" placeholder="780412075030" spellcheck="false" inputmode="numeric" maxlength="14" required />
+            <label for="wait-reason">Reason</label>
+            <input id="wait-reason" type="text" placeholder="Why they came in" required />
+            <button type="submit">Add</button>
+          </form>
+          <p id="waiting-msg" class="form-msg"></p>
+          <div class="history-scroll">
+            <table class="history-table">
+              <thead>
+                <tr><th>Arrived</th><th>Patient ID</th><th>Name</th><th>Reason</th><th>Status</th><th></th></tr>
+              </thead>
+              <tbody id="waiting-body"><tr><td colspan="6" class="muted">Loading…</td></tr></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <div class="tab-panel" id="panel-register" role="tabpanel" hidden>
+        <section class="panel register-panel">
+          <h2>Register a patient</h2>
+          <p class="muted">This assigns the next patient ID. It does not add them to the waiting list.</p>
+          <form id="register-form" class="register-form">
+            <label for="reg-name">Name</label>
+            <input id="reg-name" type="text" required />
+            <label for="reg-dob">Date of birth</label>
+            <input id="reg-dob" type="date" required />
+            <label for="reg-sex">Sex</label>
+            <select id="reg-sex" required>
+              <option value="Female">Female</option>
+              <option value="Male">Male</option>
+              <option value="Other">Other</option>
+            </select>
+            <label for="reg-phone">Phone</label>
+            <input id="reg-phone" type="text" />
+            <label for="reg-allergies">Allergies</label>
+            <input id="reg-allergies" type="text" placeholder="None" />
+            <button type="submit" class="save">Save patient</button>
+          </form>
+          <p id="register-msg" class="form-msg"></p>
+          <p id="new-id" class="new-id" hidden></p>
+        </section>
+      </div>
+    </div>
+
+    <section class="chat">
+      <h2>Ask the agent</h2>
+      <div id="chat-log" class="chat-log">
+        <div class="msg assistant">Ask about the open chart, or who is waiting. After you load an ID, try "summarize this patient's illnesses and prescriptions".</div>
+      </div>
+      <form id="chat-form" class="chat-form">
+        <input id="chat-input" type="text" autocomplete="off" placeholder="Ask about a patient ID or who is waiting…" />
+        <button type="submit">Send</button>
+      </form>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>
