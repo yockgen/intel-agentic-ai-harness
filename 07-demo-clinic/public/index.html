@@ -131,15 +131,10 @@
             <h2>Prepare medicine</h2>
             <button id="dispense-refresh" class="ghost-btn" type="button">Refresh</button>
           </div>
-          <p class="muted">Lines appear here when the doctor saves a visit with a prescription.</p>
+          <p class="muted">Lines appear here when the doctor saves a visit with a prescription. Medicines are grouped per patient visit.</p>
           <p id="dispense-msg" class="form-msg"></p>
           <div class="history-scroll">
-            <table class="history-table">
-              <thead>
-                <tr><th>Time</th><th>Patient ID</th><th>Name</th><th>Allergies</th><th>Medicine</th><th>Dose</th><th>Status</th><th></th></tr>
-              </thead>
-              <tbody id="dispense-body"><tr><td colspan="8" class="muted">Loading…</td></tr></tbody>
-            </table>
+            <div id="dispense-list"><p class="muted">Loading…</p></div>
           </div>
         </section>
       </div>

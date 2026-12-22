@@ -105,8 +105,35 @@ test('saving a visit stores the remark and closes the open queue row', () => {
   const line = db.listDispense().find((row) => row.patient_id === '780412075030' && row.dispense_status === 'pending');
   assert.equal(line.medication_name, 'Amlodipine');
   assert.equal(line.allergies, 'Penicillin');
-  assert.equal(db.prepareDispense(line.id).dispense_status, 'prepared');
+  const prepared = db.prepareDispense(line.id, { username: 'nurse', display_name: 'Nurse Lee' });
+  assert.equal(prepared.dispense_status, 'prepared');
+  assert.ok(prepared.prepared_at, 'prepared_at is stamped');
+  assert.equal(prepared.prepared_by_name, 'Nurse Lee', 'records who prepared it');
   assert.equal(db.pendingDispenseCount(), 0);
+});
+
+test('preparing a whole visit clears every pending line at once', () => {
+  const amlodipine = db.listMedications().find((item) => item.name === 'Amlodipine');
+  const metformin = db.listMedications().find((item) => item.name === 'Metformin');
+  const result = db.createVisit({
+    patient_id: '880719075017',
+    chief_complaint: 'Review',
+    diagnosis: 'Type 2 diabetes mellitus',
+    doctor_remark: 'Two medicines today.',
+    prescriptions: [
+      { medication_id: amlodipine.id, dose: '5 mg', frequency: 'once daily', duration: '30 days' },
+      { medication_id: metformin.id, dose: '500 mg', frequency: 'twice daily', duration: '30 days' },
+    ],
+  });
+  const line = db.listDispense().find((row) => row.patient_id === '880719075017' && row.dispense_status === 'pending');
+  const before = db.pendingDispenseCount();
+  assert.ok(before >= 2);
+  const rows = db.prepareVisitDispense(line.visit_id, { username: 'doctor', display_name: 'Dr. Chen' });
+  const stillPending = rows.filter((row) => row.visit_id === line.visit_id && row.dispense_status === 'pending');
+  assert.equal(stillPending.length, 0, 'no pending lines remain for the visit');
+  assert.equal(db.pendingDispenseCount(), before - 2);
+  assert.throws(() => db.prepareVisitDispense(line.visit_id, {}), /Nothing pending/);
+  assert.equal(result.visit_number ? true : false, true);
 });
 
 test('inventory records stock changes with the actor and blocks going below zero', () => {

@@ -743,52 +743,114 @@ $('#chat-form').addEventListener('submit', (event) => {
   if (message) sendChat(message);
 });
 
+// Build one card per patient visit, listing that visit's medicine lines.
 function renderDispense(rows) {
-  const body = $('#dispense-body');
-  body.replaceChildren();
+  const list = $('#dispense-list');
+  list.replaceChildren();
   if (!rows.length) {
-    const tr = document.createElement('tr');
-    const td = document.createElement('td');
-    td.colSpan = 8;
-    td.className = 'muted';
-    td.textContent = 'Nothing to prepare.';
-    tr.appendChild(td);
-    body.appendChild(tr);
+    const p = document.createElement('p');
+    p.className = 'muted';
+    p.textContent = 'Nothing to prepare.';
+    list.appendChild(p);
     return;
   }
+
+  // Group lines by visit, preserving the server's ordering.
+  const groups = new Map();
   for (const row of rows) {
-    const tr = document.createElement('tr');
-    const medicine = `${row.medication_name}, ${row.frequency}, ${row.duration}`;
-    const cells = [fmtWhen(row.created_at), row.patient_id, row.patient_name, row.allergies || 'None', medicine, row.dose];
-    cells.forEach((value, index) => {
-      const td = document.createElement('td');
-      td.textContent = value;
-      if (index === 3 && value && value !== 'None') td.className = 'allergy';
-      tr.appendChild(td);
-    });
-    const status = document.createElement('td');
-    const badge = document.createElement('span');
-    badge.className = `badge ${row.dispense_status}`;
-    badge.textContent = row.dispense_status;
-    status.appendChild(badge);
-    tr.appendChild(status);
-    const actions = document.createElement('td');
-    if (row.dispense_status === 'pending') {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'ghost-btn';
-      button.textContent = 'Prepared';
-      button.addEventListener('click', () => markPrepared(row.id));
-      actions.appendChild(button);
+    if (!groups.has(row.visit_id)) groups.set(row.visit_id, []);
+    groups.get(row.visit_id).push(row);
+  }
+
+  for (const [visitId, lines] of groups) {
+    const first = lines[0];
+    const pending = lines.filter((l) => l.dispense_status === 'pending');
+
+    const card = document.createElement('article');
+    card.className = 'rx-card';
+
+    const head = document.createElement('div');
+    head.className = 'rx-head';
+
+    const who = document.createElement('div');
+    who.className = 'rx-who';
+    const name = document.createElement('strong');
+    name.textContent = first.patient_name;
+    const meta = document.createElement('span');
+    meta.className = 'rx-meta';
+    meta.textContent = `${first.patient_id} · ${first.visit_number} · ${fmtWhen(first.visit_date)}`;
+    who.append(name, meta);
+    if (first.allergies && first.allergies !== 'None') {
+      const allergy = document.createElement('span');
+      allergy.className = 'allergy rx-allergy';
+      allergy.textContent = `Allergies: ${first.allergies}`;
+      who.appendChild(allergy);
     }
-    tr.appendChild(actions);
-    body.appendChild(tr);
+    head.appendChild(who);
+
+    if (pending.length) {
+      const prepareAll = document.createElement('button');
+      prepareAll.type = 'button';
+      prepareAll.className = 'ghost-btn';
+      prepareAll.textContent = pending.length > 1 ? `Prepare all (${pending.length})` : 'Prepare';
+      prepareAll.addEventListener('click', () => prepareVisit(visitId));
+      head.appendChild(prepareAll);
+    }
+    card.appendChild(head);
+
+    for (const line of lines) {
+      const item = document.createElement('div');
+      item.className = 'rx-line';
+
+      const med = document.createElement('div');
+      med.className = 'rx-med';
+      const medName = document.createElement('span');
+      medName.className = 'rx-med-name';
+      medName.textContent = line.medication_name;
+      const medDetail = document.createElement('span');
+      medDetail.className = 'rx-med-detail';
+      medDetail.textContent = `${line.dose} · ${line.frequency} · ${line.duration}`;
+      med.append(medName, medDetail);
+      item.appendChild(med);
+
+      const right = document.createElement('div');
+      right.className = 'rx-line-right';
+      if (line.dispense_status === 'pending') {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'ghost-btn';
+        button.textContent = 'Prepared';
+        button.addEventListener('click', () => markPrepared(line.id));
+        right.appendChild(button);
+      } else {
+        const done = document.createElement('span');
+        done.className = 'rx-done';
+        const by = line.prepared_by_name ? ` by ${line.prepared_by_name}` : '';
+        done.textContent = `Prepared${by} · ${fmtWhen(line.prepared_at)}`;
+        right.appendChild(done);
+      }
+      item.appendChild(right);
+      card.appendChild(item);
+    }
+
+    list.appendChild(card);
   }
 }
 
 async function loadDispense() {
   const data = await refreshDispenseCount();
   renderDispense((data && data.rows) || []);
+}
+
+async function prepareVisit(visitId) {
+  setMsg($('#dispense-msg'), '');
+  const res = await apiFetch(`/api/dispense/visit/${encodeURIComponent(visitId)}/prepare`, { method: 'POST' });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    setMsg($('#dispense-msg'), data.error || 'Could not prepare the medicines', true);
+    return;
+  }
+  await loadDispense();
 }
 
 // ---- Inventory -------------------------------------------------------------

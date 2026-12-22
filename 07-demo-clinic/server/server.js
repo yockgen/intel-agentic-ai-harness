@@ -206,7 +206,15 @@ app.get('/api/dispense', (req, res) => {
 
 app.post('/api/dispense/:id/prepare', (req, res) => {
   try {
-    res.json(db.prepareDispense(req.params.id));
+    res.json(db.prepareDispense(req.params.id, req.user));
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+app.post('/api/dispense/visit/:visitId/prepare', (req, res) => {
+  try {
+    res.json({ pending_count: db.pendingDispenseCount(), rows: db.prepareVisitDispense(req.params.visitId, req.user) });
   } catch (err) {
     sendError(res, err);
   }

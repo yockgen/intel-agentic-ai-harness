@@ -525,16 +525,21 @@ function createVisit(body = {}) {
 
 function listDispense() {
   return open().prepare(`
-    SELECT pr.id, pr.patient_id, p.name AS patient_name, p.allergies,
+    SELECT pr.id, pr.visit_id, pr.patient_id, p.name AS patient_name, p.allergies,
            v.visit_number, v.visit_date, pr.medication_name, pr.dose,
            pr.frequency, pr.duration, pr.instructions, pr.dispense_status,
-           pr.created_at, pr.prepared_at
+           pr.created_at, pr.prepared_at, pr.prepared_by_name
     FROM prescriptions pr
     JOIN patients p ON p.id = pr.patient_id
     JOIN visits v ON v.id = pr.visit_id
     WHERE pr.dispense_status = 'pending'
        OR (pr.dispense_status = 'prepared' AND date(pr.prepared_at) = date('now','localtime'))
-    ORDER BY CASE pr.dispense_status WHEN 'pending' THEN 0 ELSE 1 END, pr.created_at`).all();
+    ORDER BY
+      MAX(CASE pr.dispense_status WHEN 'pending' THEN 1 ELSE 0 END)
+        OVER (PARTITION BY pr.visit_id) DESC,
+      v.visit_date,
+      pr.visit_id,
+      pr.created_at`).all();
 }
 
 function pendingDispenseCount() {
@@ -543,16 +548,39 @@ function pendingDispenseCount() {
   ).get().n;
 }
 
-function prepareDispense(id) {
-  const database = open();
+// Mark one pending line prepared, stamping who prepared it and when.
+function markPrepared(database, id, actor = {}) {
   const row = database.prepare('SELECT id, dispense_status FROM prescriptions WHERE id = ?').get(String(id || ''));
   if (!row) throw new Error('Prescription not found');
   if (row.dispense_status !== 'prepared') {
     database.prepare(
-      "UPDATE prescriptions SET dispense_status = 'prepared', prepared_at = ? WHERE id = ?"
-    ).run(nowLocal(), row.id);
+      `UPDATE prescriptions
+         SET dispense_status = 'prepared', prepared_at = ?,
+             prepared_by_username = ?, prepared_by_name = ?
+       WHERE id = ?`
+    ).run(nowLocal(), actor.username || null, actor.display_name || null, row.id);
   }
-  return listDispense().find((line) => line.id === row.id);
+  return row.id;
+}
+
+function prepareDispense(id, actor = {}) {
+  const database = open();
+  const rxId = markPrepared(database, id, actor);
+  return listDispense().find((line) => line.id === rxId);
+}
+
+// Prepare every still-pending line of one visit in a single click.
+function prepareVisitDispense(visitId, actor = {}) {
+  const database = open();
+  const pending = database
+    .prepare("SELECT id FROM prescriptions WHERE visit_id = ? AND dispense_status = 'pending'")
+    .all(String(visitId || ''));
+  if (!pending.length) throw new Error('Nothing pending for this visit');
+  const run = database.transaction((rows) => {
+    for (const r of rows) markPrepared(database, r.id, actor);
+  });
+  run(pending);
+  return listDispense();
 }
 
 function listRecentVisits(days = 0) {
@@ -618,6 +646,7 @@ module.exports = {
   listDispense,
   pendingDispenseCount,
   prepareDispense,
+  prepareVisitDispense,
   listRecentVisits,
   getSchema,
   runSelect,

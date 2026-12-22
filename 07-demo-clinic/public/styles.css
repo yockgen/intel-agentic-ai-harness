@@ -278,6 +278,36 @@ button:disabled { opacity: .5; cursor: default; }
 .badge.in_room { color: #8fd98f; border-color: #2d4d2d; }
 .row-actions { display: flex; gap: 6px; }
 
+/* Prepare medicine: one card per patient visit */
+#dispense-list { display: flex; flex-direction: column; gap: 12px; }
+.rx-card { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.rx-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--line);
+}
+.rx-who { display: flex; flex-direction: column; gap: 2px; }
+.rx-who strong { font-size: 15px; }
+.rx-meta { color: var(--muted); font-size: 12px; }
+.rx-allergy { font-size: 12px; margin-top: 2px; }
+.rx-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.rx-line:last-child { border-bottom: none; }
+.rx-med { display: flex; flex-direction: column; gap: 2px; }
+.rx-med-name { font-weight: 600; }
+.rx-med-detail { color: var(--muted); font-size: 12px; }
+.rx-done { color: #8fd98f; font-size: 12px; }
+
 .inv-forms { margin-bottom: 12px; }
 .inv-sub { flex: 1; min-height: 0; overflow-y: auto; }
 .inv-sub[hidden] { display: none !important; }

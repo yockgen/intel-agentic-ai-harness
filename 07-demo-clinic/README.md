@@ -75,7 +75,7 @@ Staff tab.
 |---|---|---|
 | Patients | Doctor and nurse | Load a chart by patient ID. History and New visit are sub-tabs. New visit (doctor only) is full width, and Save visit stays pinned while medicines are added. A nurse sees History only. |
 | Waiting list | Nurse and doctor | A nurse adds an arrival by patient ID and a reason, or removes a mistaken entry. A doctor clicks Call in, which opens the chart and takes the patient off the list. |
-| Prepare medicine | Nurse | Medicines from visits the doctor just saved. Mark each line prepared. Allergies are on the row. |
+| Prepare medicine | Nurse | Medicines from visits the doctor just saved, grouped into one card per patient visit (patient, allergies, visit time). Mark each line prepared, or use Prepare all to clear a whole visit at once. Prepared lines show who prepared them and when. |
 | Inventory | Doctor and nurse | Stock on hand per medicine, plus forms to receive or adjust stock and to add a new medicine. Every change is written to an audit ledger with the signed-in user's name. |
 | Register | Nurse | Create a patient. The new ID is a Malaysian IC whose first 6 digits are the date of birth (YYMMDD). This does not put them in the queue. |
 | Staff | Doctor | Add a login (doctor or nurse), or edit an existing one's display name, role, or password. Hidden from nurses. |
