@@ -64,6 +64,11 @@ test('register assigns the next patient ID', () => {
   assert.equal(narrow.length, 1);
   assert.equal(narrow[0].name, 'Mei Lin');
   assert.equal(db.searchPatients('780412075031').length, 0);
+
+  // Searching by name returns matches (case-insensitive), with a 2-char minimum.
+  const byName = db.searchPatients('mei');
+  assert.ok(byName.some((row) => row.id === '780412075030' && row.name === 'Mei Lin'));
+  assert.equal(db.searchPatients('M').length, 0, 'a single character is too short');
 });
 
 test('waiting list rejects an unknown ID and a duplicate, then advances status', () => {

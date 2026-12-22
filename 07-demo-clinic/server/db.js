@@ -363,11 +363,17 @@ function getPatientChart(id) {
 }
 
 function searchPatients(prefix) {
-  const q = normalizeId(prefix);
-  if (!/^\d{1,12}$/.test(q)) return [];
+  const raw = String(prefix || '').trim();
+  const digits = normalizeId(raw);
+  if (/^\d{1,12}$/.test(digits)) {
+    return open().prepare(`
+      SELECT id, name, date_of_birth, sex
+      FROM patients WHERE id LIKE ? ORDER BY id LIMIT 8`).all(`${digits}%`);
+  }
+  if (raw.length < 2) return [];
   return open().prepare(`
     SELECT id, name, date_of_birth, sex
-    FROM patients WHERE id LIKE ? ORDER BY id LIMIT 8`).all(`${q}%`);
+    FROM patients WHERE name LIKE ? ORDER BY name LIMIT 8`).all(`%${raw}%`);
 }
 
 function registerPatient(body = {}) {

@@ -482,10 +482,19 @@ async function sendChat(message) {
 
 // Prefix autocomplete over patient IDs. Reused by the Patients and Waiting
 // list ID fields; `onChoose` decides what happens when a row is picked.
-function attachSuggest(input, list, onChoose) {
+function attachSuggest(input, list, onChoose, options = {}) {
+  const kind = options.kind === 'name' ? 'name' : 'id';
   let items = [];
   let index = -1;
   let timer = null;
+
+  // The query term and a guard for whether a search is worth running.
+  function queryTerm() {
+    return kind === 'name' ? input.value.trim() : input.value.replace(/[-\s]/g, '');
+  }
+  function queryOk(term) {
+    return kind === 'name' ? term.length >= 2 : /^\d+$/.test(term);
+  }
 
   function hide() {
     list.hidden = true;
@@ -517,7 +526,7 @@ function attachSuggest(input, list, onChoose) {
       li.append(id, name);
       li.addEventListener('mousedown', (event) => {
         event.preventDefault();
-        choose(row.id);
+        choose(row);
       });
       li.addEventListener('mouseenter', () => {
         index = i;
@@ -529,21 +538,21 @@ function attachSuggest(input, list, onChoose) {
   }
 
   async function refresh() {
-    const typed = input.value.replace(/[-\s]/g, '');
-    if (!/^\d+$/.test(typed)) {
+    const typed = queryTerm();
+    if (!queryOk(typed)) {
       hide();
       return;
     }
     const res = await apiFetch(`/api/patients?q=${encodeURIComponent(typed)}`);
     const rows = await res.json().catch(() => []);
-    if (input.value.replace(/[-\s]/g, '') !== typed) return;
+    if (queryTerm() !== typed) return;
     render(Array.isArray(rows) ? rows : []);
   }
 
-  function choose(id) {
-    input.value = id;
+  function choose(row) {
+    input.value = kind === 'name' ? row.name : row.id;
     hide();
-    onChoose(id);
+    onChoose(row);
   }
 
   input.addEventListener('input', () => {
@@ -559,7 +568,7 @@ function attachSuggest(input, list, onChoose) {
       highlight();
     } else if (event.key === 'Enter' && index >= 0) {
       event.preventDefault();
-      choose(items[index].id);
+      choose(items[index]);
     } else if (event.key === 'Escape') {
       hide();
     }
@@ -569,8 +578,15 @@ function attachSuggest(input, list, onChoose) {
   return { refresh, hide, choose, getItems: () => items };
 }
 
-const patientSuggest = attachSuggest($('#patient-id'), $('#patient-suggest'), (id) => loadPatient(id));
-const waitSuggest = attachSuggest($('#wait-id'), $('#wait-suggest'), () => $('#wait-reason').focus());
+const patientSuggest = attachSuggest($('#patient-id'), $('#patient-suggest'), (row) => loadPatient(row.id));
+const waitSuggest = attachSuggest($('#wait-id'), $('#wait-suggest'), (row) => {
+  $('#wait-name').value = row.name;
+  $('#wait-reason').focus();
+});
+const waitNameSuggest = attachSuggest($('#wait-name'), $('#wait-name-suggest'), (row) => {
+  $('#wait-id').value = row.id;
+  $('#wait-reason').focus();
+}, { kind: 'name' });
 
 $('#load-form').addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -583,7 +599,7 @@ $('#load-form').addEventListener('submit', async (event) => {
   }
   await patientSuggest.refresh();
   const items = patientSuggest.getItems();
-  if (items.length === 1) patientSuggest.choose(items[0].id);
+  if (items.length === 1) patientSuggest.choose(items[0]);
 });
 
 $('#medication').addEventListener('change', fillDoseDefaults);
@@ -652,6 +668,8 @@ $('#waiting-form').addEventListener('submit', async (event) => {
     return;
   }
   $('#wait-reason').value = '';
+  $('#wait-id').value = '';
+  $('#wait-name').value = '';
   setMsg($('#waiting-msg'), `Added ${data.patient_id}`);
   loadWaiting();
 });
