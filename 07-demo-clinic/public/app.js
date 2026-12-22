@@ -54,6 +54,13 @@ function fmtWhen(value) {
   return time ? `${date} ${time.slice(0, 5)}` : date;
 }
 
+// Up to two initials from a display name, e.g. "Dr. Chen" -> "DC".
+function initials(name) {
+  const parts = String(name || '').replace(/[^A-Za-z ]/g, '').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return '?';
+  return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
+}
+
 function ageOf(dob) {
   const born = new Date(`${dob}T00:00:00`);
   if (Number.isNaN(born.getTime())) return '';
@@ -83,9 +90,9 @@ async function refreshDispenseCount() {
 async function refreshWaitingCount() {
   try {
     const data = await (await apiFetch('/api/waiting')).json();
-    $('#waiting-count').textContent = `waiting: ${data.waiting_count}`;
+    $('#waiting-num').textContent = data.waiting_count;
   } catch {
-    $('#waiting-count').textContent = 'waiting: —';
+    $('#waiting-num').textContent = '—';
   }
 }
 
@@ -320,7 +327,7 @@ function removeButton(patientId, patientName) {
 async function loadWaiting() {
   const res = await apiFetch('/api/waiting');
   const data = await res.json();
-  $('#waiting-count').textContent = `waiting: ${data.waiting_count}`;
+  $('#waiting-num').textContent = data.waiting_count;
   renderWaiting(data.rows || []);
 }
 
@@ -726,7 +733,7 @@ $('#pw-form').addEventListener('submit', async (event) => {
   closePwDialog();
 });
 
-const SUMMARY_PROMPT = 'Give a clinical summary of this patient: the main ongoing conditions and how they have been trending, the current medicines, and the key cautions to keep in mind, including allergies, medicines to avoid, and anything due for review at the next visit. Keep it to the points that matter clinically.';
+const SUMMARY_PROMPT = 'Give a clinical summary of this patient. Start with a "Cautions" section at the very top: allergies, medicines to avoid, and anything due for review at the next visit. Then give the overview: the main ongoing conditions and how they have been trending, and the current medicines. Keep it to the points that matter clinically.';
 
 $('#chat-summary').addEventListener('click', () => {
   if (!openPatientId) {
@@ -1108,13 +1115,17 @@ function enterApp(user) {
   $('#login-screen').hidden = true;
   $('#app-main').hidden = false;
   $('#user-chip').hidden = false;
-  $('#user-name').textContent = `${user.display_name} · ${user.role}`;
+  $('#user-name').textContent = user.display_name;
+  $('#user-role').textContent = user.role;
+  $('#user-avatar').textContent = initials(user.display_name);
   document.body.classList.toggle('role-nurse', user.role === 'nurse');
   document.body.classList.toggle('role-doctor', user.role === 'doctor');
   if (user.role === 'nurse') selectSubtab(document.querySelector('#panel-patients .subtabs'), 'history');
   loadMedications().catch(() => setMsg($('#load-msg'), 'Could not load the formulary', true));
   refreshWaitingCount();
   refreshDispenseCount();
+  // Open on the waiting list so the morning queue is the first thing you see.
+  selectTab('waiting');
 }
 
 $('#login-form').addEventListener('submit', async (event) => {

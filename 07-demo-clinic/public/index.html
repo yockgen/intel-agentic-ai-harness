@@ -10,8 +10,7 @@
 <body>
   <div id="login-screen" class="login-screen">
     <form id="login-form" class="login-card">
-      <h1>Northline <span>Clinic</span></h1>
-      <p class="disclaimer">Demo chart with fictional patients. Not for real care.</p>
+      <h1 class="brand"><span class="brand-ai">AI</span>gen <span>Clinic</span> System</h1>
       <label for="login-user">Username</label>
       <input id="login-user" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required />
       <label for="login-pass">Password</label>
@@ -24,15 +23,27 @@
 
   <header>
     <div>
-      <h1>Northline <span>Clinic</span></h1>
-      <p class="disclaimer">Demo chart with fictional patients. Not for real care.</p>
+      <h1 class="brand"><span class="brand-ai">AI</span>gen <span>Clinic</span> System</h1>
+      <p class="tagline">Care, amplified by AI</p>
     </div>
     <div class="header-right">
-      <div id="waiting-count" class="waiting-count" title="People still waiting or in a room">waiting: —</div>
+      <div id="waiting-count" class="waiting-count" title="People still waiting or in a room">
+        <span class="wc-dot" aria-hidden="true"></span>
+        <span id="waiting-num">—</span>
+        <span class="wc-label">waiting</span>
+      </div>
       <div id="user-chip" class="user-chip" hidden>
-        <span id="user-name"></span>
-        <button id="change-pw-btn" class="ghost-btn" type="button">Change password</button>
-        <button id="logout-btn" class="ghost-btn" type="button">Sign out</button>
+        <span id="user-avatar" class="avatar" aria-hidden="true"></span>
+        <span class="user-meta">
+          <span id="user-name"></span>
+          <span id="user-role" class="user-role"></span>
+        </span>
+        <button id="change-pw-btn" class="icon-btn" type="button" title="Change password" aria-label="Change password">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M10.85 12.15 19 4"/><path d="m18 5 2 2"/><path d="m15 8 2 2"/></svg>
+        </button>
+        <button id="logout-btn" class="icon-btn" type="button" title="Sign out" aria-label="Sign out">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+        </button>
       </div>
     </div>
   </header>

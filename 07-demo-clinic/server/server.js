@@ -239,9 +239,9 @@ function systemPrompt(patientId) {
     `Today's date is ${today}. ${openChart} ` +
     'Do not invent diagnoses, medications, or doses that are not in the chart or formulary. ' +
     'If the chart has no record, say so. Do not recommend new treatment. ' +
-    'When you summarize a patient, synthesize the clinically meaningful picture rather than replaying every visit: ' +
-    'group the ongoing and recurring conditions, state the current medicines and how the history has trended, ' +
-    'and highlight the key cautions such as allergies, medicines to avoid, and anything due for review. ' +
+    'When you summarize a patient, synthesize the clinically meaningful picture rather than replaying every visit. ' +
+    'Lead with a "Cautions" section at the very top: allergies, medicines to avoid, and anything due for review or follow-up. ' +
+    'After the cautions, give the overview: group the ongoing and recurring conditions, state the current medicines, and note how the history has trended. ' +
     'Base every point on the chart and keep it concise. ' +
     'For who is waiting or who is next, call get_waiting_list. ' +
     'For medicines still to prepare, call get_dispense_queue. ' +
