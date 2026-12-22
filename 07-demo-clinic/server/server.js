@@ -54,7 +54,9 @@ function currentUser(req) {
 
 // Actions that only a doctor may perform.
 function isDoctorOnly(req) {
-  if (req.method === 'POST' && (req.path === '/api/visits' || req.path === '/api/chat')) return true;
+  if (req.method === 'POST' && req.path === '/api/visits') return true;
+  // The patient chatbot is doctor-only; the inventory assistant is open to nurses too.
+  if (req.method === 'POST' && req.path === '/api/chat' && (req.body && req.body.mode) !== 'inventory') return true;
   // Calling a patient in (a waiting-list status change) is a doctor action.
   if (req.method === 'POST' && /^\/api\/waiting\/[^/]+\/status$/.test(req.path)) return true;
   // All staff administration is doctor-only. Self password change is not here.
@@ -228,8 +230,21 @@ app.post('/api/visits', (req, res) => {
   }
 });
 
-function systemPrompt(patientId) {
+function systemPrompt(patientId, mode) {
   const today = new Date().toISOString().slice(0, 10);
+  if (mode === 'inventory') {
+    return (
+      'You are the medicine inventory assistant for the clinic. You have read-only tools: ' +
+      'get_inventory (stock on hand for every formulary item), ' +
+      'get_inventory_ledger (recent stock transactions with who made them, when, and why), ' +
+      'get_dispense_queue (medicines still to prepare), and search_medications (the formulary). ' +
+      `Today's date is ${today}. ` +
+      'Answer questions about stock levels, what is running low or out of stock, recent receipts and adjustments and who made them, and what may need reordering. ' +
+      'When you summarize the inventory, lead with a "Cautions" section at the very top: medicines that are low or out of stock, and anything unusual in recent stock movements. ' +
+      'After the cautions, give the overview: overall stock levels and notable recent receipts or adjustments. ' +
+      'Base every point on the tools and keep it concise. Do not invent medicines, quantities, or movements that the tools do not return. Do not give clinical or prescribing advice.'
+    );
+  }
   const openChart = patientId
     ? `The open chart is patient ID ${patientId}. For questions about this patient, call get_patient_chart with that ID unless the doctor names a different patient ID.`
     : 'No chart is open. Use the patient ID the doctor names. Do not assume a patient.';
@@ -251,7 +266,7 @@ function systemPrompt(patientId) {
 }
 
 app.post('/api/chat', async (req, res) => {
-  const { message, history, patient_id } = req.body || {};
+  const { message, history, patient_id, mode } = req.body || {};
   if (!message || typeof message !== 'string' || !message.trim()) {
     return res.status(400).json({ error: 'message is required' });
   }
@@ -279,7 +294,7 @@ app.post('/api/chat', async (req, res) => {
 
   const timeout = setTimeout(() => controller.abort(), 300000);
 
-  const messages = [{ role: 'system', content: systemPrompt(cleanPatientId(patient_id)) }];
+  const messages = [{ role: 'system', content: systemPrompt(cleanPatientId(patient_id), mode) }];
   if (Array.isArray(history)) {
     for (const turn of history) {
       if (turn && typeof turn.content === 'string' && (turn.role === 'user' || turn.role === 'assistant')) {

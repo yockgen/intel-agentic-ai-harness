@@ -17,7 +17,7 @@ with any other demo.
 2. **Chart MCP server** (`server/mcp-server.js`) — runs **inside the same
    container**. Hermes spawns `server/mcp-stdio.sh`, which execs the MCP server
    over stdio. Tools: `get_patient_chart`, `get_waiting_list`,
-   `search_medications`, `get_dispense_queue`, `get_inventory`, `list_recent_visits` (`days=0` is today), `get_schema`,
+   `search_medications`, `get_dispense_queue`, `get_inventory`, `get_inventory_ledger`, `list_recent_visits` (`days=0` is today), `get_schema`,
    `run_query` (SELECT-only).
 3. **Hermes gateway** — the agent runtime already listening on port **3001**.
    `./deploy.sh up` registers the `clinic-chart` MCP entry and reloads the gateway.
@@ -55,11 +55,13 @@ The demo opens on a login screen. Two seeded accounts:
 | Username | Password | Role | Can do |
 |---|---|---|---|
 | `doctor` | `doctor` | Doctor (Dr. Chen) | Everything, including New visit, prescriptions, and the chatbot. |
-| `nurse` | `nurse` | Nurse (Nurse Lee) | Waiting list, register, prepare medicine, and reading a chart. No New visit, no prescriptions, no chatbot. |
+| `nurse` | `nurse` | Nurse (Nurse Lee) | Waiting list, register, prepare medicine, reading a chart, and the inventory assistant. No New visit, no prescriptions, no patient chatbot. |
 
-Roles are enforced on the API, not only in the UI: `POST /api/visits` and
-`POST /api/chat` return 403 for a nurse, staff administration (`/api/staff`) is
-doctor-only, and every other `/api/*` call needs a session. Sessions are in
+Roles are enforced on the API, not only in the UI: `POST /api/visits` and the
+patient chatbot (`POST /api/chat` without `mode: "inventory"`) return 403 for a
+nurse, staff administration (`/api/staff`) is doctor-only, and every other
+`/api/*` call needs a session. The inventory assistant (`POST /api/chat` with
+`mode: "inventory"`) is allowed for both roles. Sessions are in
 memory, so a restart signs everyone out. Passwords are stored in plain text
 because this is a local demo.
 
@@ -76,7 +78,7 @@ Staff tab.
 | Patients | Doctor and nurse | Load a chart by patient ID. History and New visit are sub-tabs. New visit (doctor only) is full width, and Save visit stays pinned while medicines are added. A nurse sees History only. |
 | Waiting list | Nurse and doctor | A nurse adds an arrival by patient ID and a reason, or removes a mistaken entry. A doctor clicks Call in, which opens the chart and takes the patient off the list. |
 | Prepare medicine | Nurse | Medicines from visits the doctor just saved, grouped into one card per patient visit (patient, allergies, visit time). Mark each line prepared, or use Prepare all to clear a whole visit at once. Prepared lines show who prepared them and when. |
-| Inventory | Doctor and nurse | Stock on hand per medicine, plus forms to receive or adjust stock and to add a new medicine. Every change is written to an audit ledger with the signed-in user's name. |
+| Inventory | Doctor and nurse | Stock on hand per medicine, plus forms to receive or adjust stock and to add a new medicine. Every change is written to an audit ledger with the signed-in user's name. The side chat becomes an inventory assistant on this tab (stock levels, low stock, recent movements, and summaries), usable by both doctor and nurse. |
 | Register | Nurse | Create a patient. The new ID is a Malaysian IC whose first 6 digits are the date of birth (YYMMDD). This does not put them in the queue. |
 | Staff | Doctor | Add a login (doctor or nurse), or edit an existing one's display name, role, or password. Hidden from nurses. |
 

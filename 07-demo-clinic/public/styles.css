@@ -167,8 +167,9 @@ header h1 span { color: var(--accent); }
 .login-hint { font-size: 12px; margin: 6px 0 0; }
 
 main[hidden] { display: none; }
-body.role-nurse main { grid-template-columns: 1fr; }
-body.role-nurse .chat { display: none; }
+/* A nurse sees the chat only in inventory mode; the patient chat stays doctor-only. */
+body.role-nurse[data-chat="patient"] main { grid-template-columns: 1fr; }
+body.role-nurse[data-chat="patient"] .chat { display: none; }
 body.role-nurse .subtab[data-subtab="visit"] { display: none; }
 body.role-nurse .tab[data-tab="staff"], body.role-nurse #panel-staff { display: none; }
 .login-card .ghost-btn { margin-top: 6px; }

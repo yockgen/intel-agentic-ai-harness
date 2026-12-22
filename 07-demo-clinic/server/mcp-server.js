@@ -39,6 +39,16 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: {}, required: [] },
   },
   {
+    name: 'get_inventory_ledger',
+    description: 'Recent stock transactions (receive, adjust, opening, new medicine) with the amount changed, who made it, when, and why. Use this for stock movement history and audit questions.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        limit: { type: 'number', description: 'How many of the most recent transactions to return (default 50, max 200).' },
+      },
+    },
+  },
+  {
     name: 'search_medications',
     description: 'Search the clinic formulary by name, strength, or form',
     inputSchema: {
@@ -87,6 +97,8 @@ function handleTool(name, args) {
       return { pending_count: db.pendingDispenseCount(), rows: db.listDispense() };
     case 'get_inventory':
       return { rows: db.listInventory() };
+    case 'get_inventory_ledger':
+      return { rows: db.listInventoryLedger(args.limit) };
     case 'search_medications':
       return db.searchMedications(args);
     case 'list_recent_visits':

@@ -31,6 +31,7 @@ function selectTab(name) {
   if (name === 'dispense') loadDispense();
   if (name === 'inventory') loadInventory();
   if (name === 'staff') loadStaff();
+  setChatMode(name === 'inventory' ? 'inventory' : 'patient');
 }
 
 // Scoped sub-tabs: within one `.subtabs` nav, mark the active button and show
@@ -211,9 +212,10 @@ function renderChart(chart) {
 }
 
 function resetChat(patientId) {
-  history.length = 0;
-  $('#chat-log').replaceChildren();
-  addMsg('assistant', patientId
+  histories.patient.length = 0;
+  ensureLogEls();
+  logEls.patient.replaceChildren();
+  appendMsg('patient', 'assistant', patientId
     ? `New chart session for ${patientId}. The previous chat was cleared.`
     : 'Chat cleared.');
 }
@@ -333,27 +335,86 @@ async function loadWaiting() {
 
 // ---- Chat ------------------------------------------------------------------
 
-const history = [];
+// The one sidebar chat serves two modes. Each keeps its own transcript and
+// message history so switching tabs never mixes patient and inventory talk.
+const GREETINGS = {
+  patient: 'Ask about the open chart, or who is waiting. After you load an ID, use Summarize this patient for a clinical overview with the key cautions.',
+  inventory: 'Ask about medicine stock, what is running low, or recent stock movements. Use Summarize inventory for an overview with low-stock cautions first.',
+};
+const PLACEHOLDERS = {
+  patient: 'Ask about a patient ID or who is waiting…',
+  inventory: 'Ask about stock levels or recent movements…',
+};
+const SUMMARY_LABELS = { patient: 'Summarize this patient', inventory: 'Summarize inventory' };
 
-function addMsg(role, text) {
+const histories = { patient: [], inventory: [] };
+let chatMode = 'patient';
+let logEls = null;
+
+// Build one transcript container per mode inside #chat-log and show the active one.
+function ensureLogEls() {
+  if (logEls) return logEls;
+  const root = $('#chat-log');
+  root.replaceChildren();
+  logEls = {};
+  for (const mode of ['patient', 'inventory']) {
+    const wrap = document.createElement('div');
+    wrap.className = 'chat-log-mode';
+    wrap.hidden = mode !== chatMode;
+    const greet = document.createElement('div');
+    greet.className = 'msg assistant';
+    greet.textContent = GREETINGS[mode];
+    wrap.appendChild(greet);
+    root.appendChild(wrap);
+    logEls[mode] = wrap;
+  }
+  return logEls;
+}
+
+function appendMsg(mode, role, text) {
+  ensureLogEls();
   const el = document.createElement('div');
   el.className = `msg ${role}`;
   el.textContent = text;
-  $('#chat-log').appendChild(el);
+  logEls[mode].appendChild(el);
   $('#chat-log').scrollTop = $('#chat-log').scrollHeight;
   return el;
 }
 
+// Add a message to the currently active transcript.
+function addMsg(role, text) {
+  return appendMsg(chatMode, role, text);
+}
+
+function setChatMode(mode) {
+  if (mode !== 'patient' && mode !== 'inventory') mode = 'patient';
+  chatMode = mode;
+  document.body.dataset.chat = mode;
+  ensureLogEls();
+  for (const m of ['patient', 'inventory']) logEls[m].hidden = m !== mode;
+  $('#chat-title').textContent = mode === 'inventory' ? 'Inventory assistant' : 'Ask the agent';
+  $('#chat-input').placeholder = mode === 'patient' && openPatientId
+    ? `Ask about ${openPatientId}…`
+    : PLACEHOLDERS[mode];
+  $('#chat-summary').textContent = SUMMARY_LABELS[mode];
+  $('#chat-log').scrollTop = $('#chat-log').scrollHeight;
+}
+
 async function sendChat(message) {
-  addMsg('user', message);
-  history.push({ role: 'user', content: message });
+  const mode = chatMode;
+  const hist = histories[mode];
+  ensureLogEls();
+  const add = (role, text) => appendMsg(mode, role, text);
+
+  add('user', message);
+  hist.push({ role: 'user', content: message });
   const input = $('#chat-input');
   const sendBtn = $('#chat-send');
   const summaryBtn = $('#chat-summary');
   input.value = '';
   input.disabled = sendBtn.disabled = summaryBtn.disabled = true;
 
-  const bubble = addMsg('assistant', '');
+  const bubble = add('assistant', '');
   let answer = '';
   let toolEl = null;
 
@@ -363,8 +424,9 @@ async function sendChat(message) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         message,
-        history: history.slice(0, -1),
-        patient_id: openPatientId,
+        history: hist.slice(0, -1),
+        patient_id: mode === 'patient' ? openPatientId : '',
+        mode,
       }),
     });
 
@@ -397,7 +459,7 @@ async function sendChat(message) {
         } else if (evt.type === 'tool_call') {
           const names = (evt.content || []).map((tool) => tool.function?.name).filter(Boolean).join(', ');
           if (names) {
-            if (!toolEl) toolEl = addMsg('tool', '');
+            if (!toolEl) toolEl = add('tool', '');
             toolEl.textContent = `calling tool: ${names}`;
           }
         } else if (evt.type === 'error') {
@@ -407,7 +469,7 @@ async function sendChat(message) {
         $('#chat-log').scrollTop = $('#chat-log').scrollHeight;
       }
     }
-    if (answer) history.push({ role: 'assistant', content: answer });
+    if (answer) hist.push({ role: 'assistant', content: answer });
     if (!answer && bubble.className === 'msg assistant') bubble.textContent = '(no response)';
   } catch (err) {
     bubble.className = 'msg error';
@@ -735,7 +797,14 @@ $('#pw-form').addEventListener('submit', async (event) => {
 
 const SUMMARY_PROMPT = 'Give a clinical summary of this patient. Start with a "Cautions" section at the very top: allergies, medicines to avoid, and anything due for review at the next visit. Then give the overview: the main ongoing conditions and how they have been trending, and the current medicines. Keep it to the points that matter clinically.';
 
+const INVENTORY_SUMMARY_PROMPT = 'Give an inventory summary. Start with a "Cautions" section at the very top: medicines that are low or out of stock, and anything unusual in recent stock movements. Then give the overview: overall stock levels and notable recent receipts or adjustments. Keep it concise.';
+
 $('#chat-summary').addEventListener('click', () => {
+  if (chatMode === 'inventory') {
+    $('#chat-input').value = INVENTORY_SUMMARY_PROMPT;
+    sendChat(INVENTORY_SUMMARY_PROMPT);
+    return;
+  }
   if (!openPatientId) {
     addMsg('error', 'Load a patient ID first.');
     return;

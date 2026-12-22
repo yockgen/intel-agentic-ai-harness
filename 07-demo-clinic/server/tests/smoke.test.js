@@ -176,6 +176,7 @@ test('mcp exposes the chart tools', () => {
   assert.deepEqual(names, [
     'get_dispense_queue',
     'get_inventory',
+    'get_inventory_ledger',
     'get_patient_chart',
     'get_schema',
     'get_waiting_list',
@@ -186,6 +187,7 @@ test('mcp exposes the chart tools', () => {
   const chart = require('../mcp-server').handleTool('get_patient_chart', { patient_id: '901103075031' });
   assert.equal(chart.name, 'James Okonkwo');
   assert.ok(require('../mcp-server').handleTool('get_waiting_list', {}).rows.length > 0);
+  assert.ok(Array.isArray(require('../mcp-server').handleTool('get_inventory_ledger', {}).rows));
 });
 
 test('GET /api/health returns 200', async () => {
@@ -235,6 +237,11 @@ test('login gates writes by role', async () => {
 
     res = await post('/api/chat', { message: 'hi' }, nurse);
     assert.equal(res.status, 403);
+
+    // The inventory assistant is open to a nurse: the role gate lets it through
+    // (it is not a 403; the downstream result depends on the Hermes gateway).
+    res = await post('/api/chat', { message: 'hi', mode: 'inventory' }, nurse);
+    assert.notEqual(res.status, 403);
 
     // Calling a patient in is a doctor action.
     assert.equal((await post('/api/waiting/901103075031/status', { status: 'in_room' }, nurse)).status, 403);
