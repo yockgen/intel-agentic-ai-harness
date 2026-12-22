@@ -78,6 +78,8 @@ main[hidden] { display: none; }
 body.role-nurse main { grid-template-columns: 1fr; }
 body.role-nurse .chat { display: none; }
 body.role-nurse .subtab[data-subtab="visit"] { display: none; }
+body.role-nurse .tab[data-tab="staff"], body.role-nurse #panel-staff { display: none; }
+.login-card .ghost-btn { margin-top: 6px; }
 
 main {
   flex: 1;
@@ -276,12 +278,18 @@ button:disabled { opacity: .5; cursor: default; }
 .badge.in_room { color: #8fd98f; border-color: #2d4d2d; }
 .row-actions { display: flex; gap: 6px; }
 
-.inv-forms { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+.inv-forms { margin-bottom: 12px; }
+.inv-sub { flex: 1; min-height: 0; overflow-y: auto; }
+.inv-sub[hidden] { display: none !important; }
+.inv-sub .inv-form { margin-bottom: 14px; }
+.stock-current { margin: 0; font-size: 13px; }
+.stock-current strong { color: var(--fg); }
 .inv-form {
   display: flex;
   flex-direction: column;
   gap: 6px;
   padding: 12px;
+  max-width: 560px;
   background: var(--panel-2);
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -298,12 +306,23 @@ button:disabled { opacity: .5; cursor: default; }
   font: inherit;
 }
 .inv-form .save { width: auto; align-self: flex-start; margin-top: 6px; }
-.inv-tables h3 { font-size: 12px; color: var(--muted); margin: 12px 0 6px; text-transform: uppercase; letter-spacing: .04em; }
-.inv-tables h3:first-child { margin-top: 0; }
+.inv-tables h3, .inv-sub h3 { font-size: 12px; color: var(--muted); margin: 12px 0 6px; text-transform: uppercase; letter-spacing: .04em; }
+.inv-tables h3:first-child, .inv-sub h3:first-child { margin-top: 0; }
+.inv-filter {
+  width: 100%;
+  max-width: 320px;
+  margin-bottom: 6px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 7px 10px;
+  color: var(--fg);
+  font: inherit;
+}
+.row-pick { cursor: pointer; }
 .stock-low { color: #ffb4b4; font-weight: 600; }
 .ledger-change.pos { color: #8fd98f; }
 .ledger-change.neg { color: #ffb4b4; }
-@media (max-width: 760px) { .inv-forms { grid-template-columns: 1fr; } }
 
 .register-panel { overflow-y: auto; }
 .register-form { flex-direction: column; align-items: stretch; max-width: 420px; }

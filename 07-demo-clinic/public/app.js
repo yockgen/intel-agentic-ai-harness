@@ -30,16 +30,22 @@ function selectTab(name) {
   if (name === 'waiting') loadWaiting();
   if (name === 'dispense') loadDispense();
   if (name === 'inventory') loadInventory();
+  if (name === 'staff') loadStaff();
 }
 
-function selectSubtab(name) {
-  for (const tab of document.querySelectorAll('.subtab')) {
+// Scoped sub-tabs: within one `.subtabs` nav, mark the active button and show
+// the matching `[data-subpanel]` in the same section. Used by Patients and Inventory.
+function selectSubtab(nav, name) {
+  if (!nav) return;
+  for (const tab of nav.querySelectorAll('.subtab')) {
     const on = tab.dataset.subtab === name;
     tab.classList.toggle('active', on);
     tab.setAttribute('aria-selected', on ? 'true' : 'false');
   }
-  $('#sub-history').hidden = name !== 'history';
-  $('#visit-form').hidden = name !== 'visit';
+  const scope = nav.closest('section') || nav.parentElement;
+  for (const panel of scope.querySelectorAll('[data-subpanel]')) {
+    panel.hidden = panel.dataset.subpanel !== name;
+  }
 }
 
 function fmtWhen(value) {
@@ -253,11 +259,8 @@ function renderWaiting(rows) {
     tr.appendChild(status);
     const actions = document.createElement('td');
     actions.className = 'row-actions';
-    if (row.status === 'waiting') {
+    if (currentRole === 'doctor' && row.status === 'waiting') {
       actions.appendChild(statusButton(row.patient_id, 'in_room', 'Call in'));
-    }
-    if (row.status === 'waiting' || row.status === 'in_room') {
-      actions.appendChild(statusButton(row.patient_id, 'done', 'Done'));
     }
     actions.appendChild(removeButton(row.patient_id, row.patient_name));
     tr.appendChild(actions);
@@ -660,6 +663,68 @@ $('#medicine-form').addEventListener('submit', async (event) => {
 });
 
 $('#inventory-refresh').addEventListener('click', loadInventory);
+$('#inventory-filter').addEventListener('input', applyInventoryFilter);
+$('#ledger-filter').addEventListener('input', applyLedgerFilter);
+$('#stock-med').addEventListener('change', updateStockCurrent);
+
+$('#staff-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  setMsg($('#staff-msg'), '');
+  const res = await apiFetch('/api/staff', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      username: $('#staff-username').value,
+      password: $('#staff-password').value,
+      display_name: $('#staff-display').value,
+      role: $('#staff-role').value,
+    }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    setMsg($('#staff-msg'), data.error || 'Could not add the user', true);
+    return;
+  }
+  $('#staff-form').reset();
+  setMsg($('#staff-msg'), `Added ${data.username} (${data.role}).`);
+  loadStaff();
+});
+
+$('#staff-refresh').addEventListener('click', loadStaff);
+
+function openPwDialog() {
+  setMsg($('#pw-msg'), '');
+  $('#pw-form').reset();
+  $('#pw-screen').hidden = false;
+  $('#pw-current').focus();
+}
+
+function closePwDialog() {
+  $('#pw-screen').hidden = true;
+}
+
+$('#change-pw-btn').addEventListener('click', openPwDialog);
+$('#pw-cancel').addEventListener('click', closePwDialog);
+$('#pw-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  setMsg($('#pw-msg'), '');
+  const next = $('#pw-new').value;
+  if (next !== $('#pw-confirm').value) {
+    setMsg($('#pw-msg'), 'The new passwords do not match', true);
+    return;
+  }
+  const res = await apiFetch('/api/me/password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ current_password: $('#pw-current').value, new_password: next }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    setMsg($('#pw-msg'), data.error || 'Could not change the password', true);
+    return;
+  }
+  closePwDialog();
+});
 
 const SUMMARY_PROMPT = 'Give a clinical summary of this patient: the main ongoing conditions and how they have been trending, the current medicines, and the key cautions to keep in mind, including allergies, medicines to avoid, and anything due for review at the next visit. Keep it to the points that matter clinically.';
 
@@ -728,6 +793,23 @@ async function loadDispense() {
 
 // ---- Inventory -------------------------------------------------------------
 
+let inventoryRows = [];
+
+// Show the current on-hand quantity for the medicine chosen in the stock form.
+function updateStockCurrent() {
+  const id = $('#stock-med').value;
+  const row = inventoryRows.find((item) => item.id === id);
+  $('#stock-current').textContent = row ? String(row.on_hand) : '—';
+}
+
+// Load a medicine into the stock form and jump to that sub-tab for a quick update.
+function pickStockMedicine(id) {
+  $('#stock-med').value = id;
+  updateStockCurrent();
+  selectSubtab(document.querySelector('#panel-inventory .subtabs'), 'stock');
+  $('#stock-qty').focus();
+}
+
 function renderInventory(rows) {
   const body = $('#inventory-body');
   body.replaceChildren();
@@ -736,13 +818,16 @@ function renderInventory(rows) {
     const td = document.createElement('td');
     td.colSpan = 4;
     td.className = 'muted';
-    td.textContent = 'No medicines yet.';
+    td.textContent = $('#inventory-filter').value.trim() ? 'No medicines match the filter.' : 'No medicines yet.';
     tr.appendChild(td);
     body.appendChild(tr);
     return;
   }
   for (const row of rows) {
     const tr = document.createElement('tr');
+    tr.className = 'row-pick';
+    tr.title = 'Load into Receive or adjust stock';
+    tr.addEventListener('click', () => pickStockMedicine(row.id));
     const cells = [row.name, row.strength, row.form];
     for (const value of cells) {
       const td = document.createElement('td');
@@ -757,6 +842,24 @@ function renderInventory(rows) {
   }
 }
 
+function applyInventoryFilter() {
+  const q = $('#inventory-filter').value.trim().toLowerCase();
+  const rows = q
+    ? inventoryRows.filter((row) => `${row.name} ${row.strength} ${row.form}`.toLowerCase().includes(q))
+    : inventoryRows;
+  renderInventory(rows);
+}
+
+let ledgerRows = [];
+
+function applyLedgerFilter() {
+  const q = $('#ledger-filter').value.trim().toLowerCase();
+  const rows = q
+    ? ledgerRows.filter((row) => `${row.medication_name} ${row.reason} ${row.note} ${row.actor_name}`.toLowerCase().includes(q))
+    : ledgerRows;
+  renderLedger(rows);
+}
+
 function renderLedger(rows) {
   const body = $('#ledger-body');
   body.replaceChildren();
@@ -765,7 +868,7 @@ function renderLedger(rows) {
     const td = document.createElement('td');
     td.colSpan = 6;
     td.className = 'muted';
-    td.textContent = 'No transactions yet.';
+    td.textContent = $('#ledger-filter').value.trim() ? 'No transactions match the filter.' : 'No transactions yet.';
     tr.appendChild(td);
     body.appendChild(tr);
     return;
@@ -793,10 +896,119 @@ function renderLedger(rows) {
 async function loadInventory() {
   const [inv, ledger] = await Promise.all([
     apiFetch('/api/inventory').then((r) => r.json()).catch(() => ({ rows: [] })),
-    apiFetch('/api/inventory/ledger').then((r) => r.json()).catch(() => ({ rows: [] })),
+    apiFetch('/api/inventory/ledger?limit=100').then((r) => r.json()).catch(() => ({ rows: [] })),
   ]);
-  renderInventory(inv.rows || []);
-  renderLedger(ledger.rows || []);
+  inventoryRows = inv.rows || [];
+  applyInventoryFilter();
+  updateStockCurrent();
+  ledgerRows = ledger.rows || [];
+  applyLedgerFilter();
+}
+
+// ---- Staff accounts --------------------------------------------------------
+
+function staffRow(row) {
+  const tr = document.createElement('tr');
+  const username = document.createElement('td');
+  username.textContent = row.username;
+  const display = document.createElement('td');
+  display.textContent = row.display_name;
+  const role = document.createElement('td');
+  role.textContent = row.role;
+  const actions = document.createElement('td');
+  const edit = document.createElement('button');
+  edit.type = 'button';
+  edit.className = 'ghost-btn';
+  edit.textContent = 'Edit';
+  edit.addEventListener('click', () => tr.replaceWith(staffEditRow(row)));
+  actions.appendChild(edit);
+  tr.append(username, display, role, actions);
+  return tr;
+}
+
+function staffEditRow(row) {
+  const tr = document.createElement('tr');
+  const username = document.createElement('td');
+  username.textContent = row.username;
+
+  const display = document.createElement('td');
+  const displayInput = document.createElement('input');
+  displayInput.type = 'text';
+  displayInput.value = row.display_name;
+  displayInput.maxLength = 80;
+  display.appendChild(displayInput);
+
+  const role = document.createElement('td');
+  const roleSelect = document.createElement('select');
+  for (const value of ['doctor', 'nurse']) {
+    const option = document.createElement('option');
+    option.value = value;
+    option.textContent = value;
+    if (value === row.role) option.selected = true;
+    roleSelect.appendChild(option);
+  }
+  role.appendChild(roleSelect);
+
+  const actions = document.createElement('td');
+  actions.className = 'row-actions';
+  const password = document.createElement('input');
+  password.type = 'text';
+  password.placeholder = 'New password (optional)';
+  password.maxLength = 100;
+  const save = document.createElement('button');
+  save.type = 'button';
+  save.className = 'ghost-btn';
+  save.textContent = 'Save';
+  const cancel = document.createElement('button');
+  cancel.type = 'button';
+  cancel.className = 'ghost-btn';
+  cancel.textContent = 'Cancel';
+  save.addEventListener('click', async () => {
+    setMsg($('#staff-msg'), '');
+    const res = await apiFetch(`/api/staff/${encodeURIComponent(row.username)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        display_name: displayInput.value,
+        role: roleSelect.value,
+        password: password.value,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setMsg($('#staff-msg'), data.error || 'Could not update the user', true);
+      return;
+    }
+    setMsg($('#staff-msg'), `Updated ${row.username}`);
+    loadStaff();
+  });
+  cancel.addEventListener('click', () => loadStaff());
+  actions.append(password, save, cancel);
+
+  tr.append(username, display, role, actions);
+  return tr;
+}
+
+function renderStaff(rows) {
+  const body = $('#staff-body');
+  body.replaceChildren();
+  if (!rows.length) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 4;
+    td.className = 'muted';
+    td.textContent = 'No staff accounts.';
+    tr.appendChild(td);
+    body.appendChild(tr);
+    return;
+  }
+  for (const row of rows) body.appendChild(staffRow(row));
+}
+
+async function loadStaff() {
+  const res = await apiFetch('/api/staff');
+  const data = await res.json().catch(() => ({ rows: [] }));
+  renderStaff(data.rows || []);
 }
 
 async function markPrepared(id) {
@@ -814,7 +1026,7 @@ for (const tab of document.querySelectorAll('.tab')) {
   tab.addEventListener('click', () => selectTab(tab.dataset.tab));
 }
 for (const tab of document.querySelectorAll('.subtab')) {
-  tab.addEventListener('click', () => selectSubtab(tab.dataset.subtab));
+  tab.addEventListener('click', () => selectSubtab(tab.closest('.subtabs'), tab.dataset.subtab));
 }
 $('#waiting-refresh').addEventListener('click', loadWaiting);
 $('#dispense-refresh').addEventListener('click', loadDispense);
@@ -837,7 +1049,7 @@ function enterApp(user) {
   $('#user-name').textContent = `${user.display_name} · ${user.role}`;
   document.body.classList.toggle('role-nurse', user.role === 'nurse');
   document.body.classList.toggle('role-doctor', user.role === 'doctor');
-  if (user.role === 'nurse') selectSubtab('history');
+  if (user.role === 'nurse') selectSubtab(document.querySelector('#panel-patients .subtabs'), 'history');
   loadMedications().catch(() => setMsg($('#load-msg'), 'Could not load the formulary', true));
   refreshWaitingCount();
   refreshDispenseCount();

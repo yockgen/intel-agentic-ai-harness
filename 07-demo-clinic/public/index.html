@@ -31,6 +31,7 @@
       <div id="waiting-count" class="waiting-count" title="People still waiting or in a room">waiting: —</div>
       <div id="user-chip" class="user-chip" hidden>
         <span id="user-name"></span>
+        <button id="change-pw-btn" class="ghost-btn" type="button">Change password</button>
         <button id="logout-btn" class="ghost-btn" type="button">Sign out</button>
       </div>
     </div>
@@ -44,6 +45,7 @@
         <button class="tab" id="dispense-tab" data-tab="dispense" role="tab" aria-selected="false">Prepare medicine</button>
         <button class="tab" data-tab="register" role="tab" aria-selected="false">Register</button>
         <button class="tab tab-right" data-tab="inventory" role="tab" aria-selected="false">Inventory</button>
+        <button class="tab tab-staff" data-tab="staff" role="tab" aria-selected="false">Staff</button>
       </nav>
 
       <div class="tab-panel active" id="panel-patients" role="tabpanel">
@@ -65,10 +67,10 @@
               <button type="button" class="subtab active" data-subtab="history" role="tab" aria-selected="true">History</button>
               <button type="button" class="subtab" data-subtab="visit" role="tab" aria-selected="false">New visit</button>
             </nav>
-            <div id="sub-history" class="subpanel">
+            <div id="sub-history" class="subpanel" data-subpanel="history">
               <div id="visit-list" class="visit-list"></div>
             </div>
-            <form id="visit-form" class="visit-form subpanel" hidden>
+            <form id="visit-form" class="visit-form subpanel" data-subpanel="visit" hidden>
               <div class="visit-scroll">
                 <label for="complaint">Chief complaint</label>
                 <textarea id="complaint" rows="4" required></textarea>
@@ -149,11 +151,16 @@
             <button id="inventory-refresh" class="ghost-btn" type="button">Refresh</button>
           </div>
           <p class="muted">Receive or adjust stock, or add a new medicine. Every change is recorded with your name for audit.</p>
-          <div class="inv-forms">
+          <nav class="subtabs" role="tablist">
+            <button type="button" class="subtab active" data-subtab="stock" role="tab" aria-selected="true">Receive or adjust stock</button>
+            <button type="button" class="subtab" data-subtab="medicine" role="tab" aria-selected="false">Add a new medicine</button>
+            <button type="button" class="subtab" data-subtab="audit" role="tab" aria-selected="false">Transaction (AUDIT)</button>
+          </nav>
+          <div class="inv-sub" data-subpanel="stock">
             <form id="stock-form" class="inv-form">
-              <h3>Receive or adjust stock</h3>
               <label for="stock-med">Medicine</label>
               <select id="stock-med"></select>
+              <p class="stock-current muted">Current on hand: <strong id="stock-current">—</strong></p>
               <div class="rx-fields">
                 <input id="stock-qty" type="number" step="1" placeholder="Quantity (+/-)" required />
                 <select id="stock-reason">
@@ -165,8 +172,18 @@
               <button type="submit" class="save">Record stock</button>
               <p id="stock-msg" class="form-msg"></p>
             </form>
+            <h3>Stock on hand</h3>
+            <input id="inventory-filter" class="inv-filter" type="text" placeholder="Filter medicines…" autocomplete="off" />
+            <p class="hint">Click a medicine to load it into the form above.</p>
+            <table class="history-table">
+              <thead>
+                <tr><th>Medicine</th><th>Strength</th><th>Form</th><th>On hand</th></tr>
+              </thead>
+              <tbody id="inventory-body"><tr><td colspan="4" class="muted">Loading…</td></tr></tbody>
+            </table>
+          </div>
+          <div class="inv-sub" data-subpanel="medicine" hidden>
             <form id="medicine-form" class="inv-form">
-              <h3>Add a new medicine</h3>
               <label for="med-name">Name</label>
               <input id="med-name" type="text" maxlength="80" required />
               <div class="rx-fields">
@@ -178,15 +195,9 @@
               <p id="medicine-msg" class="form-msg"></p>
             </form>
           </div>
-          <div class="history-scroll inv-tables">
-            <h3>Stock on hand</h3>
-            <table class="history-table">
-              <thead>
-                <tr><th>Medicine</th><th>Strength</th><th>Form</th><th>On hand</th></tr>
-              </thead>
-              <tbody id="inventory-body"><tr><td colspan="4" class="muted">Loading…</td></tr></tbody>
-            </table>
-            <h3>Recent transactions (audit)</h3>
+          <div class="inv-sub" data-subpanel="audit" hidden>
+            <h3>Transactions (latest 100)</h3>
+            <input id="ledger-filter" class="inv-filter" type="text" placeholder="Filter transactions…" autocomplete="off" />
             <table class="history-table">
               <thead>
                 <tr><th>Time</th><th>Medicine</th><th>Change</th><th>Reason</th><th>Note</th><th>By</th></tr>
@@ -222,6 +233,42 @@
           <p id="new-id" class="new-id" hidden></p>
         </section>
       </div>
+
+      <div class="tab-panel" id="panel-staff" role="tabpanel" hidden>
+        <section class="panel">
+          <div class="history-head">
+            <h2>Staff accounts</h2>
+            <button id="staff-refresh" class="ghost-btn" type="button">Refresh</button>
+          </div>
+          <p class="muted">Add a login or edit an existing one. Leave the password blank when editing to keep the current one.</p>
+          <div class="inv-forms">
+            <form id="staff-form" class="inv-form">
+              <h3>Add a user</h3>
+              <label for="staff-username">Username</label>
+              <input id="staff-username" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="40" required />
+              <div class="rx-fields">
+                <input id="staff-password" type="text" placeholder="Password" maxlength="100" required />
+                <input id="staff-display" type="text" placeholder="Display name e.g. Dr. Lee" maxlength="80" required />
+                <select id="staff-role">
+                  <option value="doctor">Doctor</option>
+                  <option value="nurse">Nurse</option>
+                </select>
+              </div>
+              <button type="submit" class="save">Add user</button>
+              <p id="staff-msg" class="form-msg"></p>
+            </form>
+          </div>
+          <div class="history-scroll inv-tables">
+            <h3>Current staff</h3>
+            <table class="history-table">
+              <thead>
+                <tr><th>Username</th><th>Display name</th><th>Role</th><th></th></tr>
+              </thead>
+              <tbody id="staff-body"><tr><td colspan="4" class="muted">Loading…</td></tr></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
     </div>
 
     <section class="chat">
@@ -236,6 +283,22 @@
       </form>
     </section>
   </main>
+
+  <div id="pw-screen" class="login-screen" hidden>
+    <form id="pw-form" class="login-card">
+      <h1>Change password</h1>
+      <p class="disclaimer">Update the password for your own account.</p>
+      <label for="pw-current">Current password</label>
+      <input id="pw-current" type="password" autocomplete="current-password" required />
+      <label for="pw-new">New password</label>
+      <input id="pw-new" type="password" autocomplete="new-password" required />
+      <label for="pw-confirm">Confirm new password</label>
+      <input id="pw-confirm" type="password" autocomplete="new-password" required />
+      <button type="submit" class="save">Update password</button>
+      <button id="pw-cancel" type="button" class="ghost-btn">Cancel</button>
+      <p id="pw-msg" class="form-msg"></p>
+    </form>
+  </div>
 
   <script src="/app.js"></script>
 </body>

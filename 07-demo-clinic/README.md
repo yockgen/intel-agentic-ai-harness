@@ -58,19 +58,27 @@ The demo opens on a login screen. Two seeded accounts:
 | `nurse` | `nurse` | Nurse (Nurse Lee) | Waiting list, register, prepare medicine, and reading a chart. No New visit, no prescriptions, no chatbot. |
 
 Roles are enforced on the API, not only in the UI: `POST /api/visits` and
-`POST /api/chat` return 403 for a nurse, and every other `/api/*` call needs a
-session. Sessions are in memory, so a restart signs everyone out. Passwords are
-stored in plain text because this is a local demo.
+`POST /api/chat` return 403 for a nurse, staff administration (`/api/staff`) is
+doctor-only, and every other `/api/*` call needs a session. Sessions are in
+memory, so a restart signs everyone out. Passwords are stored in plain text
+because this is a local demo.
+
+A doctor manages logins from the **Staff** tab (add a user, or edit an
+existing one's display name, role, or password). Any signed-in user can change
+their own password from the **Change password** control in the header. There is
+no email recovery: if someone is locked out, a doctor sets a new password on the
+Staff tab.
 
 ## Screens
 
 | Tab | Who uses it | What it does |
 |---|---|---|
 | Patients | Doctor and nurse | Load a chart by patient ID. History and New visit are sub-tabs. New visit (doctor only) is full width, and Save visit stays pinned while medicines are added. A nurse sees History only. |
-| Waiting list | Nurse | Add an arrival by patient ID and a reason. Call in, or mark done. Saving a visit also marks that ID done. |
+| Waiting list | Nurse and doctor | A nurse adds an arrival by patient ID and a reason, or removes a mistaken entry. A doctor clicks Call in, which opens the chart and takes the patient off the list. |
 | Prepare medicine | Nurse | Medicines from visits the doctor just saved. Mark each line prepared. Allergies are on the row. |
 | Inventory | Doctor and nurse | Stock on hand per medicine, plus forms to receive or adjust stock and to add a new medicine. Every change is written to an audit ledger with the signed-in user's name. |
 | Register | Nurse | Create a patient. The new ID is a Malaysian IC whose first 6 digits are the date of birth (YYMMDD). This does not put them in the queue. |
+| Staff | Doctor | Add a login (doctor or nurse), or edit an existing one's display name, role, or password. Hidden from nurses. |
 
 The chatbot stays in the right-hand column for a doctor. With a chart open, follow-up questions stay on that patient ID. A nurse does not see the chatbot.
 

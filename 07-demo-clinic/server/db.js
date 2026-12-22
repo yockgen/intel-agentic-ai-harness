@@ -96,6 +96,90 @@ function destroySession(token) {
   sessions.delete(String(token || ''));
 }
 
+// ---- Staff accounts --------------------------------------------------------
+const ROLES = ['doctor', 'nurse'];
+
+function listStaff() {
+  return open()
+    .prepare('SELECT username, role, display_name FROM staff ORDER BY role, username')
+    .all();
+}
+
+function validUsername(username) {
+  return /^[A-Za-z0-9_-]{3,40}$/.test(username);
+}
+
+function addStaff(body = {}) {
+  const username = String(body.username || '').trim();
+  const password = String(body.password || '').trim();
+  const role = String(body.role || '').trim();
+  const displayName = String(body.display_name || '').trim();
+  if (!validUsername(username)) {
+    throw new Error('username must be 3-40 characters: letters, digits, dash, or underscore');
+  }
+  if (!password) throw new Error('password is required');
+  if (password.length > 100) throw new Error('password is too long');
+  if (!ROLES.includes(role)) throw new Error('role must be doctor or nurse');
+  if (!displayName) throw new Error('display name is required');
+  if (displayName.length > 80) throw new Error('display name is too long');
+
+  const database = open();
+  const dup = database.prepare('SELECT username FROM staff WHERE username = ?').get(username);
+  if (dup) throw new Error('That username already exists');
+  database
+    .prepare('INSERT INTO staff (username, password, role, display_name) VALUES (?, ?, ?, ?)')
+    .run(username, password, role, displayName);
+  return { username, role, display_name: displayName };
+}
+
+function updateStaff(username, body = {}) {
+  const user = String(username || '').trim();
+  const database = open();
+  const row = database.prepare('SELECT username FROM staff WHERE username = ?').get(user);
+  if (!row) throw new Error('Staff account not found');
+
+  const sets = [];
+  const values = [];
+  if (body.display_name != null) {
+    const displayName = String(body.display_name).trim();
+    if (!displayName) throw new Error('display name is required');
+    if (displayName.length > 80) throw new Error('display name is too long');
+    sets.push('display_name = ?');
+    values.push(displayName);
+  }
+  if (body.role != null) {
+    const role = String(body.role).trim();
+    if (!ROLES.includes(role)) throw new Error('role must be doctor or nurse');
+    sets.push('role = ?');
+    values.push(role);
+  }
+  if (body.password != null && String(body.password).trim() !== '') {
+    const password = String(body.password).trim();
+    if (password.length > 100) throw new Error('password is too long');
+    sets.push('password = ?');
+    values.push(password);
+  }
+  if (!sets.length) throw new Error('nothing to update');
+  values.push(user);
+  database.prepare(`UPDATE staff SET ${sets.join(', ')} WHERE username = ?`).run(...values);
+  return database.prepare('SELECT username, role, display_name FROM staff WHERE username = ?').get(user);
+}
+
+function changeOwnPassword(username, body = {}) {
+  const user = String(username || '').trim();
+  const current = String(body.current_password || '').trim();
+  const next = String(body.new_password || '').trim();
+  if (!next) throw new Error('new password is required');
+  if (next.length > 100) throw new Error('new password is too long');
+
+  const database = open();
+  const row = database.prepare('SELECT password FROM staff WHERE username = ?').get(user);
+  if (!row) throw new Error('Staff account not found');
+  if (row.password !== current) throw new Error('Current password is wrong');
+  database.prepare('UPDATE staff SET password = ? WHERE username = ?').run(next, user);
+  return { username: user, ok: true };
+}
+
 function listMedications() {
   return open().prepare(`
     SELECT id, name, strength, form, default_dose, default_frequency, default_duration
@@ -312,20 +396,19 @@ function registerPatient(body = {}) {
 }
 
 function listWaiting() {
-  // Only the active queue: waiting or in a room. A patient drops off once done.
+  // People still waiting to be seen. Calling a patient in takes them off the list.
   return open().prepare(`
     SELECT w.patient_id, p.name AS patient_name, w.reason, w.status,
            w.arrived_at, w.called_at, w.done_at
     FROM waiting_list w
     JOIN patients p ON p.id = w.patient_id
-    WHERE w.status != 'done'
-    ORDER BY CASE w.status WHEN 'waiting' THEN 0 WHEN 'in_room' THEN 1 ELSE 2 END,
-             w.arrived_at`).all();
+    WHERE w.status = 'waiting'
+    ORDER BY w.arrived_at`).all();
 }
 
 function waitingCount() {
   return open().prepare(
-    "SELECT COUNT(*) AS n FROM waiting_list WHERE status IN ('waiting', 'in_room')"
+    "SELECT COUNT(*) AS n FROM waiting_list WHERE status = 'waiting'"
   ).get().n;
 }
 
@@ -512,6 +595,10 @@ module.exports = {
   createSession,
   getSession,
   destroySession,
+  listStaff,
+  addStaff,
+  updateStaff,
+  changeOwnPassword,
   listMedications,
   searchMedications,
   listInventory,

@@ -52,9 +52,13 @@ function currentUser(req) {
   return token ? db.getSession(token) : null;
 }
 
-// Writes that only a doctor may perform.
+// Actions that only a doctor may perform.
 function isDoctorOnly(req) {
-  return req.method === 'POST' && (req.path === '/api/visits' || req.path === '/api/chat');
+  if (req.method === 'POST' && (req.path === '/api/visits' || req.path === '/api/chat')) return true;
+  // Calling a patient in (a waiting-list status change) is a doctor action.
+  if (req.method === 'POST' && /^\/api\/waiting\/[^/]+\/status$/.test(req.path)) return true;
+  // All staff administration is doctor-only. Self password change is not here.
+  return req.path === '/api/staff' || req.path.startsWith('/api/staff/');
 }
 
 app.use((req, res, next) => {
@@ -86,6 +90,36 @@ app.post('/api/logout', (req, res) => {
 
 app.get('/api/me', (req, res) => {
   res.json({ username: req.user.username, role: req.user.role, display_name: req.user.display_name });
+});
+
+// Any signed-in user can change their own password.
+app.post('/api/me/password', (req, res) => {
+  try {
+    res.json(db.changeOwnPassword(req.user.username, req.body || {}));
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+// Staff administration (doctor-only via the role gate above).
+app.get('/api/staff', (req, res) => {
+  res.json({ rows: db.listStaff() });
+});
+
+app.post('/api/staff', (req, res) => {
+  try {
+    res.status(201).json(db.addStaff(req.body || {}));
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+app.patch('/api/staff/:username', (req, res) => {
+  try {
+    res.json(db.updateStaff(req.params.username, req.body || {}));
+  } catch (err) {
+    sendError(res, err);
+  }
 });
 
 app.get('/api/health', (req, res) => {

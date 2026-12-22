@@ -139,9 +139,8 @@ INSERT INTO waiting_list (patient_id, reason, status, arrived_at)
 SELECT '901103075031', 'Cough and wheeze', 'waiting', datetime('now','localtime','-20 minutes')
 WHERE NOT EXISTS (SELECT 1 FROM waiting_list w WHERE w.patient_id = '901103075031' AND w.status != 'done');
 
-INSERT INTO waiting_list (patient_id, reason, status, arrived_at, called_at)
-SELECT '880719075017', 'Sore throat review', 'in_room',
-       datetime('now','localtime','-25 minutes'), datetime('now','localtime','-5 minutes')
+INSERT INTO waiting_list (patient_id, reason, status, arrived_at)
+SELECT '880719075017', 'Sore throat review', 'waiting', datetime('now','localtime','-10 minutes')
 WHERE NOT EXISTS (SELECT 1 FROM waiting_list w WHERE w.patient_id = '880719075017' AND w.status != 'done');
 
 -- Opening stock for the seeded formulary, recorded as an audit entry.

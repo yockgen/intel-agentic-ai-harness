@@ -73,6 +73,8 @@ test('waiting list rejects an unknown ID and a duplicate, then advances status',
   assert.equal(row.patient_id, '850621075042');
   assert.equal(row.status, 'waiting');
   assert.equal(db.setWaitingStatus('850621075042', 'in_room').status, 'in_room');
+  // Calling a patient in takes them off the waiting list.
+  assert.equal(db.listWaiting().some((item) => item.patient_id === '850621075042'), false);
   assert.equal(db.setWaitingStatus('850621075042', 'done').status, 'done');
 
   // A mistaken entry can be removed, which frees the patient to be re-added.
@@ -207,6 +209,9 @@ test('login gates writes by role', async () => {
     res = await post('/api/chat', { message: 'hi' }, nurse);
     assert.equal(res.status, 403);
 
+    // Calling a patient in is a doctor action.
+    assert.equal((await post('/api/waiting/901103075031/status', { status: 'in_room' }, nurse)).status, 403);
+
     // A nurse may manage inventory, and it is recorded under the nurse.
     res = await post('/api/inventory', { medication_id: 'M-01', change: 10, reason: 'receive' }, nurse);
     assert.equal(res.status, 201);
@@ -227,6 +232,58 @@ test('login gates writes by role', async () => {
     const visit = await res.json();
     assert.ok(visit.visit_number);
     assert.ok(visit.chart.visits.some((v) => v.doctor_name === 'Dr. Chen'));
+
+    // A doctor can call a waiting patient in.
+    assert.equal((await post('/api/waiting/901103075031/status', { status: 'in_room' }, doctor)).status, 200);
+  } finally {
+    server.close();
+  }
+});
+
+test('staff admin is doctor-only; add, edit, and self password change', async () => {
+  const app = require('../server');
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+  const base = () => `http://127.0.0.1:${server.address().port}`;
+  const send = (method, path, body, cookie) =>
+    fetch(`${base()}${path}`, {
+      method,
+      headers: { 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}) },
+      body: JSON.stringify(body),
+    });
+  const login = async (username, password) => {
+    const res = await send('POST', '/api/login', { username, password });
+    return { status: res.status, cookie: res.ok ? res.headers.get('set-cookie').split(';')[0] : null };
+  };
+
+  try {
+    const nurse = (await login('nurse', 'nurse')).cookie;
+    const doctor = (await login('doctor', 'doctor')).cookie;
+
+    // A nurse cannot administer staff.
+    assert.equal((await send('GET', '/api/staff', undefined, nurse)).status, 403);
+    assert.equal((await send('POST', '/api/staff', { username: 'x', password: 'y', role: 'nurse', display_name: 'X' }, nurse)).status, 403);
+    assert.equal((await send('PATCH', '/api/staff/nurse', { role: 'doctor' }, nurse)).status, 403);
+
+    // A doctor creates a nurse account, and it can sign in.
+    let res = await send('POST', '/api/staff', { username: 'nurse2', password: 'pw1', role: 'nurse', display_name: 'Nurse Two' }, doctor);
+    assert.equal(res.status, 201);
+    assert.equal((await login('nurse2', 'pw1')).status, 200);
+
+    // Duplicate username is rejected.
+    assert.equal((await send('POST', '/api/staff', { username: 'nurse2', password: 'pw1', role: 'nurse', display_name: 'Dup' }, doctor)).status, 400);
+
+    // The doctor resets that user's password by hand; old fails, new works.
+    res = await send('PATCH', '/api/staff/nurse2', { password: 'pw2' }, doctor);
+    assert.equal(res.status, 200);
+    assert.equal((await login('nurse2', 'pw1')).status, 401);
+    const nurse2 = (await login('nurse2', 'pw2')).cookie;
+    assert.ok(nurse2);
+
+    // The user changes their own password: wrong current fails, right current works.
+    assert.equal((await send('POST', '/api/me/password', { current_password: 'nope', new_password: 'pw3' }, nurse2)).status, 400);
+    assert.equal((await send('POST', '/api/me/password', { current_password: 'pw2', new_password: 'pw3' }, nurse2)).status, 200);
+    assert.equal((await login('nurse2', 'pw3')).status, 200);
   } finally {
     server.close();
   }
