@@ -327,3 +327,19 @@ test('staff admin is doctor-only; add, edit, and self password change', async ()
     server.close();
   }
 });
+
+test('passwords are hashed with scrypt, never stored in clear', () => {
+  // The helper round-trips and rejects a wrong password.
+  const hashed = db.hashPassword('s3cret');
+  assert.ok(hashed.startsWith('scrypt$'), 'hash is self-describing');
+  assert.ok(db.verifyPassword('s3cret', hashed));
+  assert.ok(!db.verifyPassword('wrong', hashed));
+  assert.ok(!db.verifyPassword('s3cret', 'doctor'), 'a plaintext value never verifies');
+
+  // Seeded accounts are stored hashed (not the readable seed value) yet still authenticate.
+  const stored = db.runSelect("SELECT password FROM staff WHERE username = 'doctor'").rows[0].password;
+  assert.ok(stored.startsWith('scrypt$'));
+  assert.notEqual(stored, 'doctor');
+  assert.ok(db.authenticate('doctor', 'doctor'));
+  assert.equal(db.authenticate('doctor', 'wrong'), null);
+});

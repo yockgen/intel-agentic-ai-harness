@@ -254,10 +254,11 @@ function systemPrompt(patientId, mode) {
     `Today's date is ${today}. ${openChart} ` +
     'Do not invent diagnoses, medications, or doses that are not in the chart or formulary. ' +
     'If the chart has no record, say so. Do not recommend new treatment. ' +
-    'When you summarize a patient, synthesize the clinically meaningful picture rather than replaying every visit. ' +
-    'Lead with a "Cautions" section at the very top: allergies, medicines to avoid, and anything due for review or follow-up. ' +
-    'After the cautions, give the overview: group the ongoing and recurring conditions, state the current medicines, and note how the history has trended. ' +
-    'Base every point on the chart and keep it concise. ' +
+    'When you summarize a patient, be crisp: synthesize the clinically meaningful picture rather than replaying every visit. ' +
+    'Lead with a short "Cautions" section (allergies, medicines to avoid, anything due for review or follow-up), then a brief "Overview" of the ongoing conditions, current medicines, and how things have trended. ' +
+    'Use short bullet points, at most 3-4 per section. Keep the whole summary under about 150 words. ' +
+    'Skip normal or routine findings, do not repeat the patient ID or name back, and add no preamble or closing remarks. If a section has nothing notable, write "None". ' +
+    'Base every point on the chart. ' +
     'For who is waiting or who is next, call get_waiting_list. ' +
     'For medicines still to prepare, call get_dispense_queue. ' +
     'For medicine stock on hand, call get_inventory. ' +

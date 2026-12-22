@@ -62,8 +62,9 @@ patient chatbot (`POST /api/chat` without `mode: "inventory"`) return 403 for a
 nurse, staff administration (`/api/staff`) is doctor-only, and every other
 `/api/*` call needs a session. The inventory assistant (`POST /api/chat` with
 `mode: "inventory"`) is allowed for both roles. Sessions are in
-memory, so a restart signs everyone out. Passwords are stored in plain text
-because this is a local demo.
+memory, so a restart signs everyone out. Passwords are hashed with scrypt
+(Node's built-in crypto, per-user salt); the seed writes the demo passwords in
+the clear and the app hashes them the first time the database is opened.
 
 A doctor manages logins from the **Staff** tab (add a user, or edit an
 existing one's display name, role, or password). Any signed-in user can change

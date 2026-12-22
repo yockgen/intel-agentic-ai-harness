@@ -35,6 +35,7 @@ function init() {
     db.exec('ALTER TABLE prescriptions ADD COLUMN prepared_at TEXT');
   }
   db.exec(fs.readFileSync(path.join(__dirname, 'seed.sql'), 'utf8'));
+  upgradePlaintextPasswords(db);
 }
 
 const PLACE_CODE = '07';
@@ -74,12 +75,58 @@ function nowLocal() {
 // Opaque session tokens live in memory, so a restart signs everyone out.
 const sessions = new Map();
 
+// ---- Password hashing (scrypt, Node built-in; no external dependency) ------
+const SCRYPT = { N: 16384, r: 8, p: 1, keylen: 32, saltlen: 16, maxmem: 64 * 1024 * 1024 };
+
+// Store a self-describing string: scrypt$N$r$p$<saltB64>$<hashB64>.
+function hashPassword(plain) {
+  const salt = crypto.randomBytes(SCRYPT.saltlen);
+  const hash = crypto.scryptSync(String(plain), salt, SCRYPT.keylen, {
+    N: SCRYPT.N, r: SCRYPT.r, p: SCRYPT.p, maxmem: SCRYPT.maxmem,
+  });
+  return `scrypt$${SCRYPT.N}$${SCRYPT.r}$${SCRYPT.p}$${salt.toString('base64')}$${hash.toString('base64')}`;
+}
+
+function verifyPassword(plain, stored) {
+  const parts = String(stored || '').split('$');
+  if (parts.length !== 6 || parts[0] !== 'scrypt') return false;
+  const N = Number(parts[1]);
+  const r = Number(parts[2]);
+  const p = Number(parts[3]);
+  const salt = Buffer.from(parts[4], 'base64');
+  const expected = Buffer.from(parts[5], 'base64');
+  if (!N || !r || !p || !salt.length || !expected.length) return false;
+  let actual;
+  try {
+    actual = crypto.scryptSync(String(plain), salt, expected.length, { N, r, p, maxmem: SCRYPT.maxmem });
+  } catch {
+    return false;
+  }
+  return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
+}
+
+// Seed logins are written in the clear for readability; hash any that are still
+// plaintext the first time the DB is opened so nothing stays readable at rest.
+function upgradePlaintextPasswords(database) {
+  const rows = database.prepare('SELECT username, password FROM staff').all();
+  const upd = database.prepare('UPDATE staff SET password = ? WHERE username = ?');
+  const tx = database.transaction(() => {
+    for (const row of rows) {
+      if (!String(row.password || '').startsWith('scrypt$')) {
+        upd.run(hashPassword(row.password), row.username);
+      }
+    }
+  });
+  tx();
+}
+
 function authenticate(username, password) {
   // Trim stray whitespace so an accidental trailing space does not reject a login.
   const row = open()
-    .prepare('SELECT username, role, display_name FROM staff WHERE username = ? AND password = ?')
-    .get(String(username || '').trim(), String(password || '').trim());
-  return row || null;
+    .prepare('SELECT username, password, role, display_name FROM staff WHERE username = ?')
+    .get(String(username || '').trim());
+  if (!row || !verifyPassword(String(password || '').trim(), row.password)) return null;
+  return { username: row.username, role: row.role, display_name: row.display_name };
 }
 
 function createSession(user) {
@@ -128,7 +175,7 @@ function addStaff(body = {}) {
   if (dup) throw new Error('That username already exists');
   database
     .prepare('INSERT INTO staff (username, password, role, display_name) VALUES (?, ?, ?, ?)')
-    .run(username, password, role, displayName);
+    .run(username, hashPassword(password), role, displayName);
   return { username, role, display_name: displayName };
 }
 
@@ -157,7 +204,7 @@ function updateStaff(username, body = {}) {
     const password = String(body.password).trim();
     if (password.length > 100) throw new Error('password is too long');
     sets.push('password = ?');
-    values.push(password);
+    values.push(hashPassword(password));
   }
   if (!sets.length) throw new Error('nothing to update');
   values.push(user);
@@ -175,8 +222,8 @@ function changeOwnPassword(username, body = {}) {
   const database = open();
   const row = database.prepare('SELECT password FROM staff WHERE username = ?').get(user);
   if (!row) throw new Error('Staff account not found');
-  if (row.password !== current) throw new Error('Current password is wrong');
-  database.prepare('UPDATE staff SET password = ? WHERE username = ?').run(next, user);
+  if (!verifyPassword(current, row.password)) throw new Error('Current password is wrong');
+  database.prepare('UPDATE staff SET password = ? WHERE username = ?').run(hashPassword(next), user);
   return { username: user, ok: true };
 }
 
@@ -626,6 +673,8 @@ module.exports = {
   DB_PATH,
   open,
   authenticate,
+  hashPassword,
+  verifyPassword,
   createSession,
   getSession,
   destroySession,

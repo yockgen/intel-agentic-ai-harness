@@ -813,7 +813,7 @@ $('#pw-form').addEventListener('submit', async (event) => {
   closePwDialog();
 });
 
-const SUMMARY_PROMPT = 'Give a clinical summary of this patient. Start with a "Cautions" section at the very top: allergies, medicines to avoid, and anything due for review at the next visit. Then give the overview: the main ongoing conditions and how they have been trending, and the current medicines. Keep it to the points that matter clinically.';
+const SUMMARY_PROMPT = 'Summarize this patient crisply. Start with a short "Cautions" section (allergies, medicines to avoid, anything due for review), then a brief "Overview" (main ongoing conditions and how they have trended, current medicines). Use short bullet points, at most 3-4 per section, under about 150 words total. Skip routine findings and add no preamble. If a section has nothing notable, write "None".';
 
 const INVENTORY_SUMMARY_PROMPT = 'Give an inventory summary. Start with a "Cautions" section at the very top: medicines that are low or out of stock, and anything unusual in recent stock movements. Then give the overview: overall stock levels and notable recent receipts or adjustments. Keep it concise.';
 

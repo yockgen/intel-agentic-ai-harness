@@ -8,7 +8,8 @@
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
 
--- Demo login accounts. Plain-text passwords on purpose: this is a local demo.
+-- Login accounts. The password column holds a scrypt hash (scrypt$N$r$p$salt$hash);
+-- the seed writes demo passwords in the clear and the app hashes them on first open.
 CREATE TABLE IF NOT EXISTS staff (
     username     TEXT PRIMARY KEY,
     password     TEXT NOT NULL,
