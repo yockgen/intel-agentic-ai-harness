@@ -492,21 +492,15 @@ function setWaitingStatus(patientId, status) {
     SELECT id, status FROM waiting_list
     WHERE patient_id = ? AND status != 'done'`).get(pid);
   if (!row) throw new Error('No open waiting-list row for that patient ID.');
-  const allowed = { waiting: ['in_room', 'done'], in_room: ['done'] };
-  if (!allowed[row.status] || !allowed[row.status].includes(next)) {
+  if (next !== 'in_room' && next !== 'done') {
     throw new Error(`Cannot change status from ${row.status} to ${next}`);
   }
-  const stamp = nowLocal();
-  if (next === 'in_room') {
-    database.prepare(
-      "UPDATE waiting_list SET status = 'in_room', called_at = ? WHERE id = ?"
-    ).run(stamp, row.id);
-  } else {
-    database.prepare(
-      "UPDATE waiting_list SET status = 'done', done_at = ? WHERE id = ?"
-    ).run(stamp, row.id);
-  }
-  return listWaiting().find((item) => item.patient_id === pid) || { patient_id: pid, status: next };
+  // Calling a patient in (or marking them done) takes them off the active queue
+  // entirely by deleting the open row. Keeping an 'in_room' row around would
+  // make a later re-arrival fail the duplicate check with a false
+  // "already on the waiting list" error, so the row is removed here.
+  database.prepare('DELETE FROM waiting_list WHERE id = ?').run(row.id);
+  return { patient_id: pid, status: next, removed: true };
 }
 
 // Delete the open queue row for a patient, for an entry keyed in by mistake.

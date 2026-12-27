@@ -77,10 +77,15 @@ test('waiting list rejects an unknown ID and a duplicate, then advances status',
   const row = db.addWaiting({ patient_id: '850621-07-5042', reason: 'Follow-up urine symptoms' });
   assert.equal(row.patient_id, '850621075042');
   assert.equal(row.status, 'waiting');
-  assert.equal(db.setWaitingStatus('850621075042', 'in_room').status, 'in_room');
-  // Calling a patient in takes them off the waiting list.
+  // Calling a patient in takes them off the waiting list entirely.
+  assert.equal(db.setWaitingStatus('850621075042', 'in_room').removed, true);
   assert.equal(db.listWaiting().some((item) => item.patient_id === '850621075042'), false);
-  assert.equal(db.setWaitingStatus('850621075042', 'done').status, 'done');
+
+  // After being called in, the same patient can be queued again (regression:
+  // a lingering row used to raise a false "already on the waiting list" error).
+  const requeued = db.addWaiting({ patient_id: '850621075042', reason: 'Back again' });
+  assert.equal(requeued.status, 'waiting');
+  assert.equal(db.setWaitingStatus('850621075042', 'in_room').removed, true);
 
   // A mistaken entry can be removed, which frees the patient to be re-added.
   const again = db.addWaiting({ patient_id: '850621075042', reason: 'Wrong entry' });
